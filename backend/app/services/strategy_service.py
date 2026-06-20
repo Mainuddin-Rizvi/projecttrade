@@ -1,0 +1,335 @@
+"""Strategy lifecycle + metrics service.
+
+Ports the legacy strategy handlers (create/start/stop/rename/capital/mode/clone/
+apply-template/unassign/delete+undo/symbol/config) onto the DB repositories. The
+template-vs-deployment model is preserved. Audit-file P&L corrections (which the
+legacy code layered on top from reports/*.json) are a Phase 4 concern; Phase 1
+metrics are computed directly from stored trades.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta, timezone, tzinfo
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import models as m
+from app.db.repositories import StrategyRepository, strategy_to_domain
+from app.domain.enums import ExecutionMode, StrategyStatus
+from app.domain.schemas import (
+    StrategyCapitalUpdate,
+    StrategyConfigUpdate,
+    StrategyInstance,
+    StrategyModeUpdate,
+    StrategyNameUpdate,
+    StrategySymbolUpdate,
+)
+
+IST: tzinfo = ZoneInfo("Asia/Kolkata")
+
+
+class StrategyError(Exception):
+    """Raised for invalid lifecycle transitions; mapped to HTTP 409/422 by the router."""
+
+    def __init__(self, message: str, status_code: int = 409) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+# Hook so Phase 2's live paper engine can reset per-strategy state. No-op until wired.
+def _reset_paper_engine(strategy_id: str) -> None:  # pragma: no cover - replaced in Phase 2
+    return None
+
+
+class StrategyService:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self.repo = StrategyRepository(db)
+
+    # ---- queries ----
+    def list(self) -> list[StrategyInstance]:
+        return self.repo.list()
+
+    def get_or_404(self, strategy_id: str) -> StrategyInstance:
+        strategy = self.repo.get(strategy_id)
+        if not strategy:
+            raise StrategyError("Strategy not found", status_code=404)
+        return strategy
+
+    # ---- lifecycle ----
+    def create(self, instance: StrategyInstance) -> StrategyInstance:
+        if self.repo.get(instance.id):
+            raise StrategyError("Strategy id already exists", status_code=409)
+        return self.repo.upsert(instance)
+
+    def start(self, strategy_id: str) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        if strategy.is_template:
+            raise StrategyError(
+                "Reusable templates cannot run directly. Assign the template to an instrument first."
+            )
+        if not strategy.symbol or not strategy.symbol.strip():
+            raise StrategyError("Assign a valid broker symbol before starting the strategy")
+        for other in self.repo.list():
+            if (
+                other.id != strategy.id
+                and not other.is_template
+                and other.status == StrategyStatus.RUNNING
+                and other.template_id == strategy.template_id
+                and other.symbol == strategy.symbol
+                and other.user_id == strategy.user_id
+                and other.broker_account_id == strategy.broker_account_id
+            ):
+                raise StrategyError(
+                    f"Duplicate deployment is already running: {other.name} ({other.symbol})"
+                )
+        strategy.status = StrategyStatus.RUNNING
+        return self.repo.upsert(strategy)
+
+    def stop(self, strategy_id: str) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        strategy.status = StrategyStatus.STOPPED
+        return self.repo.upsert(strategy)
+
+    def rename(self, strategy_id: str, payload: StrategyNameUpdate) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        strategy.name = payload.name.strip()
+        return self.repo.upsert(strategy)
+
+    def set_capital(self, strategy_id: str, payload: StrategyCapitalUpdate) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        strategy.capital = payload.capital
+        return self.repo.upsert(strategy)
+
+    def set_mode(self, strategy_id: str, payload: StrategyModeUpdate) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        if strategy.status == StrategyStatus.RUNNING:
+            raise StrategyError("Stop the strategy before changing Paper/Live mode")
+        strategy.mode = ExecutionMode(payload.mode)
+        return self.repo.upsert(strategy)
+
+    def clone(self, strategy_id: str, payload: StrategySymbolUpdate) -> StrategyInstance:
+        source = self.get_or_404(strategy_id)
+        symbol = payload.symbol.strip()
+        if not symbol:
+            raise StrategyError("A valid broker symbol is required", status_code=422)
+        template_id = source.template_id or (source.id if source.is_template else None)
+        user_id = payload.user_id or source.user_id
+        broker_account_id = payload.broker_account_id or source.broker_account_id
+        for other in self.repo.list():
+            if (
+                not other.is_template
+                and other.template_id == template_id
+                and other.symbol == symbol
+                and other.user_id == user_id
+                and other.broker_account_id == broker_account_id
+            ):
+                raise StrategyError(f"This strategy is already assigned to {symbol}")
+        clone = source.model_copy(deep=True)
+        clone.id = f"{source.id}-{uuid4().hex[:8]}"
+        clone.symbol = symbol
+        clone.is_template = False
+        clone.template_id = template_id
+        clone.created_at = datetime.now(timezone.utc)
+        clone.user_id = user_id
+        clone.broker_account_id = broker_account_id
+        clone.timeframe = payload.timeframe or source.timeframe
+        clone.config.update(
+            {
+                "instrument_name": payload.instrument_name,
+                "instrument_expiry": payload.expiry,
+                "instrument_strike": payload.strike,
+                "instrument_option_type": payload.option_type,
+            }
+        )
+        clone.status = StrategyStatus.STOPPED
+        return self.repo.upsert(clone)
+
+    def apply_template(self, strategy_id: str, template_id: str) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        template = self.get_or_404(template_id)
+        if strategy.status == StrategyStatus.RUNNING:
+            raise StrategyError("Stop the strategy before changing its rules")
+        strategy.strategy_type = template.strategy_type
+        strategy.template_id = template.template_id or template.id
+        strategy.is_template = False
+        strategy.timeframe = template.timeframe
+        strategy.capital = template.capital
+        instrument = {
+            key: strategy.config.get(key)
+            for key in ("instrument_name", "instrument_expiry", "instrument_strike", "instrument_option_type")
+        }
+        strategy.config = {**template.config, **instrument}
+        strategy.name = template.name
+        _reset_paper_engine(strategy_id)
+        return self.repo.upsert(strategy)
+
+    def unassign(self, strategy_id: str) -> dict:
+        strategy = self.get_or_404(strategy_id)
+        if strategy.is_template:
+            raise StrategyError("A reusable strategy template cannot be unassigned")
+        _reset_paper_engine(strategy_id)
+        self.repo.delete(strategy_id)
+        return {"deleted_deployment": strategy_id}
+
+    def delete(self, strategy_id: str) -> dict:
+        strategy = self.get_or_404(strategy_id)
+        if strategy.status == StrategyStatus.RUNNING:
+            raise StrategyError("Stop the strategy before deleting it")
+        related = [strategy]
+        if strategy.is_template:
+            related.extend(
+                item for item in self.repo.list()
+                if item.id != strategy.id and item.template_id == strategy.id
+            )
+        running = [item.name for item in related if item.status == StrategyStatus.RUNNING]
+        if running:
+            raise StrategyError("Stop all strategy deployments before deleting this template")
+        token = self._remember_deleted(related)
+        for item in related:
+            _reset_paper_engine(item.id)
+            self.repo.delete(item.id)
+        return {"deleted": strategy.id, "deleted_count": len(related), "undo_token": token}
+
+    def undo_delete(self, token: str) -> dict:
+        snap = self.db.get(m.DeletedStrategySnapshotModel, token)
+        if not snap:
+            raise StrategyError("Deleted strategy snapshot is no longer available", status_code=404)
+        restored: list[str] = []
+        for item in snap.strategies:
+            strategy = StrategyInstance.model_validate(item)
+            if self.repo.get(strategy.id):
+                continue
+            self.repo.upsert(strategy)
+            restored.append(strategy.id)
+        self.db.delete(snap)
+        self.db.commit()
+        if not restored:
+            raise StrategyError("Deleted strategy snapshot is no longer available", status_code=404)
+        return {"restored": restored, "restored_count": len(restored)}
+
+    def update_symbol(self, strategy_id: str, payload: StrategySymbolUpdate) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        symbol = payload.symbol.strip()
+        if not symbol:
+            raise StrategyError("A valid broker symbol is required", status_code=422)
+        next_timeframe = payload.timeframe or strategy.timeframe
+        if strategy.strategy_type == "previous_15m_high_break":
+            next_timeframe = "15m"
+        if strategy.symbol != symbol or strategy.timeframe != next_timeframe:
+            _reset_paper_engine(strategy_id)
+        strategy.symbol = symbol
+        strategy.timeframe = next_timeframe
+        strategy.config.update(
+            {
+                "instrument_name": payload.instrument_name,
+                "instrument_expiry": payload.expiry,
+                "instrument_strike": payload.strike,
+                "instrument_option_type": payload.option_type,
+            }
+        )
+        return self.repo.upsert(strategy)
+
+    def update_config(self, strategy_id: str, payload: StrategyConfigUpdate) -> StrategyInstance:
+        strategy = self.get_or_404(strategy_id)
+        if strategy.status == StrategyStatus.RUNNING:
+            raise StrategyError("Stop the strategy before changing its configuration")
+        values = payload.model_dump()
+        strategy.timeframe = values.pop("timeframe")
+        strategy.capital = values.pop("capital")
+        strategy.config.update(values)
+        # Keep legacy simulator keys in sync.
+        if payload.initial_sl_mode == "PERCENT":
+            strategy.config["initial_sl_pct"] = payload.initial_sl_value
+        if payload.target_mode == "PERCENT":
+            strategy.config["target_pct"] = payload.target_value
+        if payload.trailing_sl_mode == "POINTS":
+            strategy.config["sl_trail_every_points"] = payload.trailing_sl_every
+            strategy.config["sl_trail_by_points"] = payload.trailing_sl_by
+        if payload.profit_trail_mode == "PERCENT":
+            strategy.config["profit_lock_every_pct_above_target"] = payload.profit_trail_every
+        if payload.profit_lock_mode == "POINTS":
+            strategy.config["profit_lock_by_points"] = payload.profit_lock_by
+        return self.repo.upsert(strategy)
+
+    # ---- metrics (trade-based; audit corrections arrive in Phase 4) ----
+    def template_metrics(self) -> list[dict]:
+        today = datetime.now(IST).date()
+        cutoff = today - timedelta(days=1)
+        trades = self.db.scalars(select(m.TradeModel)).all()
+        strategies = {s.id: s for s in self.repo.list()}
+        results = []
+        for template in (s for s in strategies.values() if s.is_template):
+            capital = float(template.capital)
+            cumulative_pnl = today_pnl = 0.0
+            cumulative_trades = today_trades = 0
+            for trade in self._dedup_template_trades(trades, template, strategies):
+                exit_date = trade.exit_time.astimezone(IST).date()
+                pnl = self._scaled_pnl(trade, capital)
+                if pnl is None:
+                    continue
+                if exit_date <= cutoff:
+                    cumulative_pnl += pnl
+                    cumulative_trades += 1
+                elif exit_date == today:
+                    today_pnl += pnl
+                    today_trades += 1
+            results.append(
+                {
+                    "strategy_id": template.id,
+                    "capital": capital,
+                    "cumulative_pnl": round(cumulative_pnl, 2),
+                    "cumulative_pnl_percent": round((cumulative_pnl / capital) * 100, 2) if capital else 0,
+                    "cumulative_trades": cumulative_trades,
+                    "today_pnl": round(today_pnl, 2),
+                    "today_pnl_percent": round((today_pnl / capital) * 100, 2) if capital else 0,
+                    "today_trades": today_trades,
+                    "live_pnl": 0.0,
+                    "live_pnl_percent": 0.0,
+                    "up_to_date": cutoff.isoformat(),
+                    "pnl": round(cumulative_pnl, 2),
+                    "trades": cumulative_trades,
+                }
+            )
+        return results
+
+    @staticmethod
+    def _scaled_pnl(trade: m.TradeModel, capital: float) -> float | None:
+        simulated_qty = math.floor(capital / trade.entry_price) if trade.entry_price > 0 else 0
+        if simulated_qty < 1:
+            return None
+        gross = (trade.exit_price - trade.entry_price) * simulated_qty
+        scaled_charges = float(trade.charges or 0) * simulated_qty / trade.qty if trade.qty > 0 else 0.0
+        return gross - scaled_charges
+
+    @staticmethod
+    def _dedup_template_trades(trades, template, strategies):
+        unique = {}
+        for trade in trades:
+            source = strategies.get(trade.strategy_id)
+            if not (source and not source.is_template and source.template_id == template.id):
+                continue
+            key = (
+                trade.symbol,
+                trade.entry_time,
+                trade.exit_time,
+                round(trade.entry_price, 4),
+                round(trade.exit_price, 4),
+                trade.qty,
+            )
+            unique.setdefault(key, trade)
+        return list(unique.values())
+
+    def _remember_deleted(self, strategies: list[StrategyInstance]) -> str:
+        token = uuid4().hex
+        self.db.add(
+            m.DeletedStrategySnapshotModel(
+                token=token,
+                strategies=[s.model_dump(mode="json") for s in strategies],
+            )
+        )
+        self.db.commit()
+        return token
