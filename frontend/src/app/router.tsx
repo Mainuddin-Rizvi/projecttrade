@@ -9,6 +9,8 @@ import RiskPage from "@/features/risk/RiskPage";
 import SchedulerPage from "@/features/scheduler/SchedulerPage";
 import SymbolsPage from "@/features/symbols/SymbolsPage";
 import TelegramPage from "@/features/telegram/TelegramPage";
+import BacktestPage from "@/features/backtest/BacktestPage";
+import AuditPage from "@/features/audit/AuditPage";
 import { PlaceholderPage } from "@/features/PlaceholderPage";
 
 // Phase 1+ pages replace these placeholders as each slice lands. The placeholder
@@ -26,36 +28,8 @@ export const router = createBrowserRouter([
       { path: "risk", element: <RiskPage /> },
       { path: "scheduler", element: <SchedulerPage /> },
       { path: "telegram", element: <TelegramPage /> },
-      {
-        path: "backtest",
-        element: (
-          <PlaceholderPage
-            title="Backtest"
-            description="FYERS historical backtests with configurable overrides."
-            phase={4}
-            features={[
-              "Search symbol, pick strategy template, date range",
-              "FYERS 5-second candles for recent ranges",
-              "Results: trades, win rate, P&L, drawdown, profit factor + CSV",
-            ]}
-          />
-        ),
-      },
-      {
-        path: "audit",
-        element: (
-          <PlaceholderPage
-            title="Audit & Reports"
-            description="P&L reconciliation across strategy / symbol / trade level."
-            phase={4}
-            features={[
-              "Strategy-wise, symbol-wise, combined and trade-level views",
-              "Stored vs recalculated P&L difference",
-              "xlsx / csv export",
-            ]}
-          />
-        ),
-      },
+      { path: "backtest", element: <BacktestPage /> },
+      { path: "audit", element: <AuditPage /> },
       { path: "symbols", element: <SymbolsPage /> },
       {
         path: "mini-trader",

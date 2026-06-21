@@ -103,6 +103,54 @@ export interface AccountMetric {
   current_pnl: number;
 }
 
+export interface BacktestResult {
+  backtest_id: string;
+  strategy_name: string;
+  symbol: string;
+  timeframe: string;
+  date_from: string;
+  date_to: string;
+  capital: number;
+  total_trades: number;
+  wins: number;
+  losses: number;
+  win_rate: number;
+  net_pnl: number;
+  ending_capital: number;
+  return_pct: number;
+  max_drawdown: number;
+  profit_factor: number | null;
+  execution_resolution: string;
+  execution_accuracy: string;
+  trades: Array<Record<string, unknown>>;
+}
+
+export interface AuditCombined {
+  trades: number;
+  stored_net_pnl: number;
+  recalc_net_pnl: number;
+  pnl_difference: number;
+  mismatches: number;
+}
+
+export interface AuditGroupRow {
+  strategy?: string;
+  symbol?: string;
+  trades: number;
+  stored_net_pnl: number;
+  recalc_net_pnl: number;
+  pnl_difference: number;
+  mismatches: number;
+}
+
+export interface AuditSummary {
+  level: string;
+  combined: AuditCombined;
+  by_strategy?: AuditGroupRow[];
+  by_symbol?: AuditGroupRow[];
+  rows?: AuditGroupRow[];
+}
+
 export interface TelegramStatus {
   enabled: boolean;
   channel_username: string;

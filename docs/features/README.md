@@ -15,8 +15,8 @@ UI, and where the code lives.
 | Market data & Paper execution | ✅ Phase 2 | [market-data.md](market-data.md) |
 | Symbols | ✅ Phase 2 | [symbols.md](symbols.md) |
 | Telegram Trade Bridge | ✅ Phase 3 | [telegram.md](telegram.md) |
-| Backtest | ⏳ Phase 4 | _planned_ |
-| Audit & Reports | ⏳ Phase 4 | _planned_ |
+| Backtest | ✅ Phase 4 | [backtest.md](backtest.md) |
+| Audit & Reports | ✅ Phase 4 | [audit.md](audit.md) |
 | Mini-Trader | ⏳ Phase 5 | _planned_ |
 
 See also: [../strategy-rules.md](../strategy-rules.md) for the exact SMA_1 / SMA_2 rules.

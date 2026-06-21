@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import { api } from "./api";
 import type {
   AccountMetric,
+  AuditSummary,
+  BacktestResult,
   Broker,
   FyersStatus,
   RiskState,
@@ -58,6 +60,17 @@ export function useSymbolSearch(query: string, assetType = "ALL") {
     queryKey: ["symbol-search", query, assetType],
     queryFn: () => get<SymbolRecord[]>(`/symbols/search?q=${encodeURIComponent(query)}&limit=20&asset_type=${assetType}`),
     enabled: query.trim().length >= 2,
+  });
+}
+
+export const useAudit = (level: string) =>
+  useQuery({ queryKey: ["audit", level], queryFn: () => get<AuditSummary>(`/audit/summary?level=${level}`) });
+
+export function useBacktestRun() {
+  return useMutation({
+    mutationFn: (body: { strategy_id: string; symbol?: string; date_from: string; date_to: string; capital?: number; config_overrides?: Record<string, unknown> }) =>
+      api.post<BacktestResult>("/backtests", body).then((r) => r.data),
+    onError: (e) => toast.error(errMessage(e)),
   });
 }
 
