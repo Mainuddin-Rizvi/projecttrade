@@ -10,7 +10,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Strategy } from "@/lib/types";
+import { useSymbolSearch } from "@/lib/queries";
+import type { Strategy, SymbolRecord } from "@/lib/types";
 
 interface Props {
   template: Strategy;
@@ -25,6 +26,19 @@ export function DeployDialog({ template, open, onOpenChange, onDeploy }: Props) 
   const [expiry, setExpiry] = useState("");
   const [strike, setStrike] = useState("");
   const [optionType, setOptionType] = useState("");
+  const [search, setSearch] = useState("");
+  const [showResults, setShowResults] = useState(false);
+  const { data: results = [] } = useSymbolSearch(search);
+
+  const pick = (r: SymbolRecord) => {
+    setSymbol(r.symbol);
+    setInstrumentName(r.name);
+    setExpiry(r.expiry ?? "");
+    setStrike(r.strike != null ? String(r.strike) : "");
+    setOptionType(r.option_type ?? "");
+    setSearch(r.symbol);
+    setShowResults(false);
+  };
 
   const submit = () => {
     if (!symbol.trim()) return;
@@ -45,6 +59,41 @@ export function DeployDialog({ template, open, onOpenChange, onDeploy }: Props) 
           <DialogDescription>Assign this template to a broker instrument to start trading it.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
+          <div className="relative grid gap-1.5">
+            <Label htmlFor="symsearch">Search instrument</Label>
+            <Input
+              id="symsearch"
+              placeholder="Type RELIANCE, NIFTY 23500 CE, SENSEX…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setShowResults(true);
+              }}
+              autoFocus
+            />
+            {showResults && results.length > 0 && (
+              <div className="absolute top-full z-10 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-popover shadow-md">
+                {results.map((r) => (
+                  <button
+                    key={`${r.segment}:${r.symbol}`}
+                    type="button"
+                    className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm hover:bg-accent"
+                    onClick={() => pick(r)}
+                  >
+                    <span className="tabular text-xs font-medium">{r.symbol}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {r.name}
+                      {r.expiry ? ` · ${r.expiry}` : ""}
+                      {r.option_type ? ` · ${r.strike} ${r.option_type}` : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              Needs the symbol master (Symbols → Refresh). You can also paste a broker symbol below.
+            </p>
+          </div>
           <div className="grid gap-1.5">
             <Label htmlFor="symbol">Broker symbol *</Label>
             <Input
@@ -52,7 +101,6 @@ export function DeployDialog({ template, open, onOpenChange, onDeploy }: Props) 
               placeholder="NSE:NIFTY2661623500CE"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value)}
-              autoFocus
             />
           </div>
           <div className="grid gap-1.5">

@@ -103,6 +103,26 @@ export interface AccountMetric {
   current_pnl: number;
 }
 
+export interface SymbolRecord {
+  segment: string;
+  symbol: string;
+  name: string;
+  exchange: string;
+  token: string;
+  lot_size: number | null;
+  tick_size: number | null;
+  expiry: string | null;
+  underlying: string | null;
+  option_type: string | null;
+  strike: number | null;
+}
+
+export interface FyersStatus {
+  available: boolean;
+  keys?: string[];
+  feed?: { token_available: boolean; connected: boolean; error: string | null };
+}
+
 export interface Broker {
   id: string;
   user_id: string;

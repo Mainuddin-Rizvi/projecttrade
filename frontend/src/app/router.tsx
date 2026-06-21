@@ -7,6 +7,7 @@ import TradesPage from "@/features/trades/TradesPage";
 import BrokersPage from "@/features/brokers/BrokersPage";
 import RiskPage from "@/features/risk/RiskPage";
 import SchedulerPage from "@/features/scheduler/SchedulerPage";
+import SymbolsPage from "@/features/symbols/SymbolsPage";
 import { PlaceholderPage } from "@/features/PlaceholderPage";
 
 // Phase 1+ pages replace these placeholders as each slice lands. The placeholder
@@ -69,21 +70,7 @@ export const router = createBrowserRouter([
           />
         ),
       },
-      {
-        path: "symbols",
-        element: (
-          <PlaceholderPage
-            title="Symbols"
-            description="Broker symbol master and search."
-            phase={2}
-            features={[
-              "Symbol master status & refresh",
-              "Index options (current week), expiries, stocks",
-              "Fast symbol search",
-            ]}
-          />
-        ),
-      },
+      { path: "symbols", element: <SymbolsPage /> },
       {
         path: "mini-trader",
         element: (

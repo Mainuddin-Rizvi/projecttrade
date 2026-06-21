@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import accounts, health, risk, scheduler, strategies, trades
+from app.api import accounts, fyers, health, market, risk, scheduler, strategies, symbols, trades
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.logging import configure_logging, get_logger
@@ -30,6 +30,21 @@ async def lifespan(app: FastAPI):
             seed_demo(db)
         except Exception as exc:  # pragma: no cover - startup resilience
             logger.warning("Startup seed skipped: %s", exc)
+    # Re-register already-running paper strategies with the live engine, then start
+    # the (credential-gated) FYERS tick feed.
+    try:
+        from app.db.repositories import StrategyRepository
+        from app.domain.enums import ExecutionMode, StrategyStatus
+        from app.execution.paper_live import live_paper_engine
+        from app.marketdata.fyers_live import fyers_live_feed
+
+        with SessionLocal() as db:
+            for s in StrategyRepository(db).list():
+                if s.status == StrategyStatus.RUNNING and s.mode == ExecutionMode.PAPER and s.symbol.strip():
+                    live_paper_engine.register(s)
+        fyers_live_feed.start()
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Market feed startup skipped: %s", exc)
     yield
     logger.info("Shutting down %s", settings.app_name)
 
@@ -56,8 +71,11 @@ def create_app() -> FastAPI:
     app.include_router(accounts.router, prefix=settings.api_prefix)
     app.include_router(risk.router, prefix=settings.api_prefix)
     app.include_router(scheduler.router, prefix=settings.api_prefix)
-    # Phase 2+ routers are added here: symbols, fyers, paper, backtest, audit,
-    # telegram, minitrader.
+    # Phase 2 — market data & execution
+    app.include_router(fyers.router, prefix=settings.api_prefix)
+    app.include_router(symbols.router, prefix=settings.api_prefix)
+    app.include_router(market.router, prefix=settings.api_prefix)
+    # Phase 3+ routers are added here: telegram, backtest, audit, minitrader.
 
     return app
 

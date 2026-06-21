@@ -39,9 +39,11 @@ class StrategyError(Exception):
         self.status_code = status_code
 
 
-# Hook so Phase 2's live paper engine can reset per-strategy state. No-op until wired.
-def _reset_paper_engine(strategy_id: str) -> None:  # pragma: no cover - replaced in Phase 2
-    return None
+def _reset_paper_engine(strategy_id: str) -> None:
+    """Discard live paper-engine runtime when a strategy's instrument/rules change."""
+    from app.execution.paper_live import live_paper_engine
+
+    live_paper_engine.reset_strategy(strategy_id)
 
 
 class StrategyService:
@@ -87,11 +89,20 @@ class StrategyService:
                     f"Duplicate deployment is already running: {other.name} ({other.symbol})"
                 )
         strategy.status = StrategyStatus.RUNNING
-        return self.repo.upsert(strategy)
+        saved = self.repo.upsert(strategy)
+        # Register with the live paper engine (paper mode + supported types only).
+        if saved.mode == ExecutionMode.PAPER:
+            from app.execution.paper_live import live_paper_engine
+
+            live_paper_engine.register(saved)
+        return saved
 
     def stop(self, strategy_id: str) -> StrategyInstance:
         strategy = self.get_or_404(strategy_id)
         strategy.status = StrategyStatus.STOPPED
+        from app.execution.paper_live import live_paper_engine
+
+        live_paper_engine.unregister(strategy_id)
         return self.repo.upsert(strategy)
 
     def rename(self, strategy_id: str, payload: StrategyNameUpdate) -> StrategyInstance:

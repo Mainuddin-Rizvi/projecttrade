@@ -1,17 +1,49 @@
+import { RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useAccountMetrics, useBrokers } from "@/lib/queries";
+import { useAccountMetrics, useBrokers, useFyersStatus, useSymbolActions } from "@/lib/queries";
 import { formatINR, cn } from "@/lib/utils";
 
 export default function BrokersPage() {
   const { data: accounts = [] } = useAccountMetrics();
   const { data: brokers = [] } = useBrokers();
+  const { data: fyers } = useFyersStatus();
+  const { reconnectFyers } = useSymbolActions();
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Brokers & Users" description="User accounts, broker connections and per-account P&L." />
+      <PageHeader
+        title="Brokers & Users"
+        description="User accounts, broker connections and per-account P&L."
+        actions={
+          <Button
+            variant="outline"
+            onClick={() => reconnectFyers.mutate()}
+            disabled={reconnectFyers.isPending}
+            title={fyers?.available ? "Reconnect the FYERS live feed" : "FYERS login required first"}
+          >
+            <RefreshCw className={`h-4 w-4 ${reconnectFyers.isPending ? "animate-spin" : ""}`} /> Reconnect FYERS
+          </Button>
+        }
+      />
+
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-3 py-4 text-sm">
+          <span className="text-muted-foreground">FYERS session:</span>
+          <Badge variant={fyers?.available ? "success" : "muted"}>{fyers?.available ? "Token present" : "Not logged in"}</Badge>
+          <span className="text-muted-foreground">Live feed:</span>
+          <Badge variant={fyers?.feed?.connected ? "success" : "muted"}>{fyers?.feed?.connected ? "Connected" : "Offline"}</Badge>
+          {fyers?.feed?.error && <span className="text-xs text-muted-foreground">({fyers.feed.error})</span>}
+          {!fyers?.available && (
+            <a className="text-xs text-primary underline" href="http://localhost:8000/api/fyers/login" target="_blank" rel="noreferrer">
+              Login to FYERS →
+            </a>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

@@ -12,7 +12,8 @@ UI, and where the code lives.
 | Brokers & Users | ✅ Phase 1 | [brokers.md](brokers.md) |
 | Risk | ✅ Phase 1 | [risk.md](risk.md) |
 | Scheduler | ✅ Phase 1 | [scheduler.md](scheduler.md) |
-| Market data & symbols | ⏳ Phase 2 | _planned_ |
+| Market data & Paper execution | ✅ Phase 2 | [market-data.md](market-data.md) |
+| Symbols | ✅ Phase 2 | [symbols.md](symbols.md) |
 | Telegram Trade Bridge | ⏳ Phase 3 | _planned_ |
 | Backtest | ⏳ Phase 4 | _planned_ |
 | Audit & Reports | ⏳ Phase 4 | _planned_ |

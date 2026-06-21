@@ -4,11 +4,13 @@ import { api } from "./api";
 import type {
   AccountMetric,
   Broker,
+  FyersStatus,
   RiskState,
   SchedulerState,
   Strategy,
   StrategyMetric,
   Summary,
+  SymbolRecord,
   TemplateMetric,
   Trade,
 } from "./types";
@@ -42,6 +44,42 @@ export const useAccountMetrics = () =>
 
 export const useBrokers = () =>
   useQuery({ queryKey: ["brokers"], queryFn: () => get<Broker[]>("/brokers") });
+
+export const useFyersStatus = () =>
+  useQuery({ queryKey: ["fyers-status"], queryFn: () => get<FyersStatus>("/fyers/status"), refetchInterval: 20000 });
+
+export const useSymbolStatus = () =>
+  useQuery({ queryKey: ["symbol-status"], queryFn: () => get<{ files: Record<string, { exists: boolean; size: number }> }>("/symbols/status") });
+
+export function useSymbolSearch(query: string, assetType = "ALL") {
+  return useQuery({
+    queryKey: ["symbol-search", query, assetType],
+    queryFn: () => get<SymbolRecord[]>(`/symbols/search?q=${encodeURIComponent(query)}&limit=20&asset_type=${assetType}`),
+    enabled: query.trim().length >= 2,
+  });
+}
+
+export function useSymbolActions() {
+  const qc = useQueryClient();
+  return {
+    refreshMaster: useMutation({
+      mutationFn: () => api.post("/symbols/refresh"),
+      onSuccess: () => {
+        qc.invalidateQueries({ queryKey: ["symbol-status"] });
+        toast.success("Symbol master refreshed");
+      },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+    reconnectFyers: useMutation({
+      mutationFn: () => api.post("/fyers/reconnect-feed"),
+      onSuccess: () => {
+        qc.invalidateQueries({ queryKey: ["fyers-status"] });
+        toast.success("FYERS feed reconnecting");
+      },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+  };
+}
 
 // ---- Mutations ----
 function useInvalidate() {
