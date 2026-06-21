@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import accounts, fyers, health, market, risk, scheduler, strategies, symbols, trades
+from app.api import accounts, fyers, health, market, risk, scheduler, strategies, symbols, telegram, trades
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.logging import configure_logging, get_logger
@@ -75,7 +75,9 @@ def create_app() -> FastAPI:
     app.include_router(fyers.router, prefix=settings.api_prefix)
     app.include_router(symbols.router, prefix=settings.api_prefix)
     app.include_router(market.router, prefix=settings.api_prefix)
-    # Phase 3+ routers are added here: telegram, backtest, audit, minitrader.
+    # Phase 3 — Telegram Trade Bridge
+    app.include_router(telegram.router, prefix=settings.api_prefix)
+    # Phase 4+ routers are added here: backtest, audit, minitrader.
 
     return app
 

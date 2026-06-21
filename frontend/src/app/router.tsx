@@ -8,6 +8,7 @@ import BrokersPage from "@/features/brokers/BrokersPage";
 import RiskPage from "@/features/risk/RiskPage";
 import SchedulerPage from "@/features/scheduler/SchedulerPage";
 import SymbolsPage from "@/features/symbols/SymbolsPage";
+import TelegramPage from "@/features/telegram/TelegramPage";
 import { PlaceholderPage } from "@/features/PlaceholderPage";
 
 // Phase 1+ pages replace these placeholders as each slice lands. The placeholder
@@ -24,22 +25,7 @@ export const router = createBrowserRouter([
       { path: "brokers", element: <BrokersPage /> },
       { path: "risk", element: <RiskPage /> },
       { path: "scheduler", element: <SchedulerPage /> },
-      {
-        path: "telegram",
-        element: (
-          <PlaceholderPage
-            title="Telegram Bridge"
-            description="Telegram channel command parsing and paper execution."
-            phase={3}
-            features={[
-              "Parse entry/exit/SL/TSL/target commands",
-              "Command log with full columns + CSV",
-              "Channel archive import & member monitor",
-              "Market-session guard; paper-only by default",
-            ]}
-          />
-        ),
-      },
+      { path: "telegram", element: <TelegramPage /> },
       {
         path: "backtest",
         element: (

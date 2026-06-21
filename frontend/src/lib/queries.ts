@@ -11,6 +11,8 @@ import type {
   StrategyMetric,
   Summary,
   SymbolRecord,
+  TelegramLog,
+  TelegramStatus,
   TemplateMetric,
   Trade,
 } from "./types";
@@ -57,6 +59,37 @@ export function useSymbolSearch(query: string, assetType = "ALL") {
     queryFn: () => get<SymbolRecord[]>(`/symbols/search?q=${encodeURIComponent(query)}&limit=20&asset_type=${assetType}`),
     enabled: query.trim().length >= 2,
   });
+}
+
+export const useTelegramStatus = () =>
+  useQuery({ queryKey: ["telegram-status"], queryFn: () => get<TelegramStatus>("/telegram/status"), refetchInterval: 20000 });
+
+export const useTelegramHistory = (limit = 200) =>
+  useQuery({ queryKey: ["telegram-history", limit], queryFn: () => get<TelegramLog[]>(`/telegram/history?limit=${limit}`) });
+
+export function useTelegramActions() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["telegram-status"] });
+    qc.invalidateQueries({ queryKey: ["telegram-history"] });
+  };
+  return {
+    updateConfig: useMutation({
+      mutationFn: (body: Partial<TelegramStatus>) => api.put("/telegram/config", body),
+      onSuccess: () => { refresh(); toast.success("Telegram setup saved"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+    testCommand: useMutation({
+      mutationFn: (text: string) => api.post("/telegram/test-command", { text }),
+      onSuccess: () => refresh(),
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+    clearLogs: useMutation({
+      mutationFn: () => api.delete("/telegram/logs"),
+      onSuccess: () => { refresh(); toast.success("Log cleared"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+  };
 }
 
 export function useSymbolActions() {

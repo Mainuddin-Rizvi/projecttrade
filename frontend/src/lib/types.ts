@@ -103,6 +103,29 @@ export interface AccountMetric {
   current_pnl: number;
 }
 
+export interface TelegramStatus {
+  enabled: boolean;
+  channel_username: string;
+  strategy_id: string;
+  capital: number;
+  auto_execute: boolean;
+  exit_on_first_target: boolean;
+  bot_token_configured: boolean;
+  telethon_configured: boolean;
+  market_open: boolean;
+  log_count: number;
+  polling: boolean;
+}
+
+export interface TelegramLog {
+  id: string;
+  time: string;
+  text: string;
+  action: string;
+  status: string;
+  detail: string;
+}
+
 export interface SymbolRecord {
   segment: string;
   symbol: string;

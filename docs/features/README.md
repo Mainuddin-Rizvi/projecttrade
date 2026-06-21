@@ -14,7 +14,7 @@ UI, and where the code lives.
 | Scheduler | ✅ Phase 1 | [scheduler.md](scheduler.md) |
 | Market data & Paper execution | ✅ Phase 2 | [market-data.md](market-data.md) |
 | Symbols | ✅ Phase 2 | [symbols.md](symbols.md) |
-| Telegram Trade Bridge | ⏳ Phase 3 | _planned_ |
+| Telegram Trade Bridge | ✅ Phase 3 | [telegram.md](telegram.md) |
 | Backtest | ⏳ Phase 4 | _planned_ |
 | Audit & Reports | ⏳ Phase 4 | _planned_ |
 | Mini-Trader | ⏳ Phase 5 | _planned_ |
