@@ -99,13 +99,18 @@ sma-platform/
 
 ---
 
-## Development phases
+## Development phases — all complete ✅
 
-The migration ships in verifiable phases (each runs end-to-end before the next):
+The migration shipped in verifiable phases (each ran end-to-end before the next), one
+git commit per phase:
 
-0. **Foundation** — Docker, Postgres, config, data model, legacy import, app shell ✅
-1. **Core slice** — Dashboard, Strategies, Instruments, Trades, Brokers/Users, Risk, Scheduler
-2. **Market data & execution** — FYERS auth/feed, candle builder, paper engine, symbols
-3. **Telegram Trade Bridge** — parser, config, logs + CSV, archive/monitor
-4. **Backtest & Audit** — FYERS history backtests, P&L reconciliation reports (xlsx/csv)
-5. **Mini-Trader & polish** — floating command/live-trade overlay, responsive polish
+0. **Foundation** ✅ — Docker, Postgres, config, data model, legacy import, app shell
+1. **Core slice** ✅ — Dashboard, Strategies, Instruments, Trades, Brokers/Users, Risk, Scheduler
+2. **Market data & execution** ✅ — FYERS auth/feed, candle builder, paper engine, symbol search
+3. **Telegram Trade Bridge** ✅ — command parser, config, command log + CSV
+4. **Backtest & Audit** ✅ — FYERS history backtests, P&L reconciliation reports (xlsx/csv)
+5. **Mini-Trader & polish** ✅ — floating command/live-trade overlay, responsive polish
+
+All 12 sidebar screens are live. Credential-gated items (live FYERS/Shoonya orders,
+INDstocks data, Telegram send/Telethon monitor) are wired but require your secrets;
+paper trading, backtests, audits and symbol search work without them.

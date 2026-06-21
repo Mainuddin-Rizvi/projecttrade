@@ -17,6 +17,6 @@ UI, and where the code lives.
 | Telegram Trade Bridge | ✅ Phase 3 | [telegram.md](telegram.md) |
 | Backtest | ✅ Phase 4 | [backtest.md](backtest.md) |
 | Audit & Reports | ✅ Phase 4 | [audit.md](audit.md) |
-| Mini-Trader | ⏳ Phase 5 | _planned_ |
+| Mini-Trader | ✅ Phase 5 | [mini-trader.md](mini-trader.md) |
 
 See also: [../strategy-rules.md](../strategy-rules.md) for the exact SMA_1 / SMA_2 rules.

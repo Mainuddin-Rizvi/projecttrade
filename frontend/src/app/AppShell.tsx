@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/theme-provider";
 import { NAV_ITEMS, NAV_GROUPS } from "./nav";
 import { fetchHealth } from "@/lib/api";
+import { MiniTrader } from "@/components/MiniTrader";
 
 function HealthDot() {
   const { data } = useQuery({ queryKey: ["health"], queryFn: fetchHealth, refetchInterval: 15000 });
@@ -129,6 +130,9 @@ export default function AppShell() {
           <Outlet />
         </main>
       </div>
+
+      {/* Global floating Mini-Trader overlay (Shift+Z to cycle). */}
+      <MiniTrader />
     </div>
   );
 }
