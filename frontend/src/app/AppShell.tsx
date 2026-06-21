@@ -115,9 +115,10 @@ export default function AppShell() {
             >
               <Menu className="h-5 w-5" />
             </Button>
-            <span className="text-sm font-medium text-muted-foreground">
+            <span className="hidden text-sm font-medium text-muted-foreground sm:inline">
               Multi-strategy · Multi-broker · Paper-first
             </span>
+            <span className="text-sm font-semibold sm:hidden">SMA Trading &amp; Co</span>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="icon" onClick={toggleTheme} title="Toggle theme">

@@ -33,6 +33,16 @@ interface Condition {
 
 const TF = ["1m", "3m", "5m", "15m", "30m", "60m", "D", "W", "M"];
 
+// Module-scope so it keeps a stable identity across renders (avoids remounting).
+function Sel({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger><SelectValue /></SelectTrigger>
+      <SelectContent>{options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
+    </Select>
+  );
+}
+
 const blankCondition = (): Condition => ({
   source: "INDICATOR", indicator: "RSI", field: "VALUE", operator: "CROSSES_ABOVE",
   value: "60", compare_field: "", timeframe: "5m",
@@ -87,13 +97,6 @@ export function BuilderDialog({ open, onOpenChange, onCreate }: Props) {
     });
   };
 
-  const Sel = ({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) => (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger><SelectValue /></SelectTrigger>
-      <SelectContent>{options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
-    </Select>
-  );
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl">
@@ -106,7 +109,7 @@ export function BuilderDialog({ open, onOpenChange, onCreate }: Props) {
 
         <div className="space-y-3">
           {/* Basics */}
-          <div className="grid grid-cols-2 gap-3 rounded-md border p-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="grid gap-1.5"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="My strategy" /></div>
             <div className="grid gap-1.5"><Label>Symbol</Label><Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="NSE:NIFTY…" /></div>
             <div className="grid gap-1.5"><Label>Capital (₹)</Label><Input type="number" value={capital} onChange={(e) => setCapital(Number(e.target.value))} /></div>
@@ -126,7 +129,7 @@ export function BuilderDialog({ open, onOpenChange, onCreate }: Props) {
               </div>
             </div>
             {conditions.map((c, i) => (
-              <div key={i} className="grid grid-cols-2 items-end gap-2 rounded-md bg-muted/40 p-2 sm:grid-cols-7">
+              <div key={i} className="grid grid-cols-2 items-end gap-2 rounded-md bg-muted/40 p-2 sm:grid-cols-3 lg:grid-cols-7">
                 <div className="grid gap-1"><Label className="text-[10px]">Source</Label><Sel value={c.source} onChange={(v) => updateCond(i, { source: v })} options={["INDICATOR", "CANDLE"]} /></div>
                 <div className="grid gap-1">
                   <Label className="text-[10px]">{c.source === "INDICATOR" ? "Indicator" : "Field"}</Label>
