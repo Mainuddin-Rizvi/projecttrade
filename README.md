@@ -86,6 +86,8 @@ sma-platform/
 
 ## Documentation index
 
+- [docs/tech-stack.md](docs/tech-stack.md) — **every technology used, why, and how it fits together** (learning-oriented)
+- [docs/commands-reference.md](docs/commands-reference.md) — **every command to build/run/test/expose this project**, explained
 - [docs/architecture.md](docs/architecture.md) — system & module design
 - [docs/data-model.md](docs/data-model.md) — tables, ER overview, JSON→Postgres mapping
 - [docs/setup.md](docs/setup.md) — local dev, env vars, importing existing data
