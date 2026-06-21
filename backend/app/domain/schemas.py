@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.domain.enums import ExecutionMode, OrderSide, OrderType, StrategyStatus
 
+StrategyTimeframe = Literal["1m", "3m", "5m", "15m", "30m", "60m", "D", "W", "M"]
+
 
 class User(BaseModel):
     id: str
@@ -120,6 +122,66 @@ class StrategyConfigUpdate(BaseModel):
         return value
 
 
+class AdvancedStrategyConfig(BaseModel):
+    """Permissive, full-coverage config update.
+
+    Every field is optional; only provided values are merged into the strategy's
+    JSONB config. Covers per-action timeframes, candle counts, the full stop/trailing
+    mode catalog, target trailing, fractal bars, price rounding and paper charges —
+    so the Configure dialog can expose every option without a rigid contract.
+    """
+
+    # execution
+    timeframe: StrategyTimeframe | None = None
+    capital: float | None = Field(default=None, gt=0)
+    fractal_bars: int | None = Field(default=None, ge=1, le=10)
+    apply_price_rounding: bool | None = None
+
+    # per-action timeframes (default to execution timeframe when unset)
+    entry_timeframe: StrategyTimeframe | None = None
+    sl_timeframe: StrategyTimeframe | None = None
+    trailing_timeframe: StrategyTimeframe | None = None
+    target_timeframe: StrategyTimeframe | None = None
+    reentry_timeframe: StrategyTimeframe | None = None
+
+    # initial stop loss
+    initial_sl_mode: Literal[
+        "PERCENT", "POINTS", "BUYING_CANDLE_LOW", "PREVIOUS_FRACTAL_LOW",
+        "SWING_LOW", "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW",
+    ] | None = None
+    initial_sl_value: float | None = Field(default=None, ge=0)
+    initial_sl_candle_count: int | None = Field(default=None, ge=1, le=100)
+
+    # trailing stop
+    trailing_sl_mode: Literal[
+        "POINTS", "PERCENT", "EVERY_CANDLE_LOW", "PREVIOUS_CANDLE_LOW",
+        "PREVIOUS_FRACTAL_LOW", "SWING_LOW", "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW",
+    ] | None = None
+    trailing_sl_every: float | None = Field(default=None, ge=0)
+    trailing_sl_by: float | None = Field(default=None, ge=0)
+    trailing_sl_candle_count: int | None = Field(default=None, ge=1, le=100)
+
+    # target
+    target_mode: Literal["PERCENT", "POINTS"] | None = None
+    target_value: float | None = Field(default=None, ge=0)
+    target_trailing_enabled: bool | None = None
+
+    # profit lock / trail above target
+    profit_trail_mode: Literal["PERCENT", "POINTS"] | None = None
+    profit_trail_every: float | None = Field(default=None, ge=0)
+    profit_lock_mode: Literal["PERCENT", "POINTS"] | None = None
+    profit_lock_by: float | None = Field(default=None, ge=0)
+
+    # re-entry
+    reentry_enabled: bool | None = None
+    max_reentries: int | None = Field(default=None, ge=0, le=100)
+
+    # paper costs
+    paper_brokerage_per_order: float | None = Field(default=None, ge=0)
+    paper_other_charges_pct: float | None = Field(default=None, ge=0)
+    paper_slippage_bps: float | None = Field(default=None, ge=0)
+
+
 class BacktestRequest(BaseModel):
     strategy_id: str
     symbol: str | None = None
@@ -145,9 +207,6 @@ class TelegramConfigUpdate(BaseModel):
     capital: float = Field(default=50000, gt=0)
     auto_execute: bool = False
     exit_on_first_target: bool = True
-
-
-StrategyTimeframe = Literal["1m", "3m", "5m", "15m", "30m", "60m", "D", "W", "M"]
 
 
 class StrategyCondition(BaseModel):

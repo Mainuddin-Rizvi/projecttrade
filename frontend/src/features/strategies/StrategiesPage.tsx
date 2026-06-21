@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Play, Square, Settings2, Trash2, Rocket } from "lucide-react";
+import { Play, Square, Settings2, Trash2, Rocket, Wand2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,7 @@ import {
 import type { Strategy } from "@/lib/types";
 import { DeployDialog } from "./DeployDialog";
 import { ConfigureDialog } from "./ConfigureDialog";
+import { BuilderDialog } from "./BuilderDialog";
 
 function Pnl({ value }: { value: number | null | undefined }) {
   if (value === null || value === undefined) return <span className="text-muted-foreground">—</span>;
@@ -33,6 +34,7 @@ export default function StrategiesPage() {
 
   const [deployFrom, setDeployFrom] = useState<Strategy | null>(null);
   const [configure, setConfigure] = useState<Strategy | null>(null);
+  const [builderOpen, setBuilderOpen] = useState(false);
 
   const templates = useMemo(() => strategies.filter((s) => s.is_template), [strategies]);
   const deployments = useMemo(() => strategies.filter((s) => !s.is_template), [strategies]);
@@ -47,6 +49,11 @@ export default function StrategiesPage() {
       <PageHeader
         title="Strategies"
         description="Reusable strategy templates and their deployed instruments."
+        actions={
+          <Button onClick={() => setBuilderOpen(true)}>
+            <Wand2 className="h-4 w-4" /> Build Strategy
+          </Button>
+        }
       />
 
       {/* Templates */}
@@ -207,10 +214,15 @@ export default function StrategiesPage() {
           open={!!configure}
           onOpenChange={(o) => !o && setConfigure(null)}
           onSave={(body) =>
-            actions.updateConfig.mutate({ id: configure.id, body }, { onSuccess: () => setConfigure(null) })
+            actions.updateAdvancedConfig.mutate({ id: configure.id, body }, { onSuccess: () => setConfigure(null) })
           }
         />
       )}
+      <BuilderDialog
+        open={builderOpen}
+        onOpenChange={setBuilderOpen}
+        onCreate={(body) => actions.build.mutate(body, { onSuccess: () => setBuilderOpen(false) })}
+      />
     </div>
   );
 }

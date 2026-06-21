@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
-    accounts, audit, backtest, fyers, health, market, risk, scheduler,
+    accounts, audit, backtest, builder, fyers, health, market, risk, scheduler,
     strategies, symbols, telegram, trades,
 )
 from app.core.config import settings
@@ -70,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix=settings.api_prefix)
     # Phase 1 — core vertical slice
     app.include_router(strategies.router, prefix=settings.api_prefix)
+    app.include_router(builder.router, prefix=settings.api_prefix)
     app.include_router(trades.router, prefix=settings.api_prefix)
     app.include_router(accounts.router, prefix=settings.api_prefix)
     app.include_router(risk.router, prefix=settings.api_prefix)

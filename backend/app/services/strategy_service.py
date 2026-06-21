@@ -9,6 +9,7 @@ metrics are computed directly from stored trades.
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime, timedelta, timezone, tzinfo
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -20,6 +21,8 @@ from app.db import models as m
 from app.db.repositories import StrategyRepository, strategy_to_domain
 from app.domain.enums import ExecutionMode, StrategyStatus
 from app.domain.schemas import (
+    AdvancedStrategyConfig,
+    StrategyBuilderRequest,
     StrategyCapitalUpdate,
     StrategyConfigUpdate,
     StrategyInstance,
@@ -265,6 +268,81 @@ class StrategyService:
         if payload.profit_lock_mode == "POINTS":
             strategy.config["profit_lock_by_points"] = payload.profit_lock_by
         return self.repo.upsert(strategy)
+
+    def update_advanced_config(self, strategy_id: str, payload: AdvancedStrategyConfig) -> StrategyInstance:
+        """Full-coverage config merge. Only provided fields are written."""
+        strategy = self.get_or_404(strategy_id)
+        if strategy.status == StrategyStatus.RUNNING:
+            raise StrategyError("Stop the strategy before changing its configuration")
+        values = payload.model_dump(exclude_none=True)
+        if "timeframe" in values:
+            strategy.timeframe = values.pop("timeframe")
+        if "capital" in values:
+            strategy.capital = values.pop("capital")
+        strategy.config.update(values)
+        # Keep legacy simulator aliases in sync for the built-in engines.
+        cfg = strategy.config
+        if cfg.get("initial_sl_mode") == "PERCENT" and "initial_sl_value" in cfg:
+            cfg["initial_sl_pct"] = cfg["initial_sl_value"]
+        if cfg.get("target_mode") == "PERCENT" and "target_value" in cfg:
+            cfg["target_pct"] = cfg["target_value"]
+        if cfg.get("trailing_sl_mode") == "POINTS":
+            if "trailing_sl_every" in cfg:
+                cfg["sl_trail_every_points"] = cfg["trailing_sl_every"]
+            if "trailing_sl_by" in cfg:
+                cfg["sl_trail_by_points"] = cfg["trailing_sl_by"]
+        if cfg.get("profit_trail_mode") == "PERCENT" and "profit_trail_every" in cfg:
+            cfg["profit_lock_every_pct_above_target"] = cfg["profit_trail_every"]
+        if cfg.get("profit_lock_mode") == "POINTS" and "profit_lock_by" in cfg:
+            cfg["profit_lock_by_points"] = cfg["profit_lock_by"]
+        _reset_paper_engine(strategy_id)
+        return self.repo.upsert(strategy)
+
+    def build(self, payload: StrategyBuilderRequest) -> dict:
+        """Create a multi-condition strategy from the visual builder."""
+        slug = re.sub(r"[^a-z0-9]+", "-", payload.name.lower()).strip("-") or "strategy"
+        strategy_id = f"{slug}-{uuid4().hex[:8]}"
+        user_id, account_id = self._default_owner()
+        instance = StrategyInstance(
+            id=strategy_id,
+            user_id=user_id,
+            name=payload.name,
+            strategy_type="multi_condition_builder",
+            broker_account_id=account_id,
+            symbol=payload.symbol,
+            timeframe=payload.execution_timeframe,
+            mode=ExecutionMode.PAPER,
+            status=StrategyStatus.RUNNING if payload.auto_start_paper else StrategyStatus.STOPPED,
+            capital=payload.capital,
+            config={
+                "condition_logic": payload.condition_logic,
+                "conditions": [c.model_dump(mode="json") for c in payload.conditions],
+                "stop_loss": payload.stop_loss.model_dump(mode="json"),
+                "trailing_stop": payload.trailing_stop.model_dump(mode="json"),
+                "target": payload.target.model_dump(mode="json"),
+                "apply_price_rounding": payload.apply_price_rounding,
+                "auto_start_paper": payload.auto_start_paper,
+            },
+        )
+        saved = self.repo.upsert(instance)
+        return {
+            "strategy": saved,
+            "deployment": {
+                "mode": "PAPER",
+                "status": saved.status.value,
+                "message": (
+                    "Multi-condition strategy created. Note: the indicator compiler for "
+                    "live execution / backtest of builder strategies is not attached yet."
+                ),
+            },
+        }
+
+    def _default_owner(self) -> tuple[str, str]:
+        users = self.db.scalars(select(m.UserModel)).all()
+        user_id = users[0].id if users else "operator"
+        accounts = self.db.scalars(select(m.BrokerAccountModel)).all()
+        paper = next((a for a in accounts if a.broker == "paper"), accounts[0] if accounts else None)
+        return user_id, (paper.id if paper else "paper-fyers")
 
     # ---- metrics (trade-based; audit corrections arrive in Phase 4) ----
     def template_metrics(self) -> list[dict]:

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.domain.schemas import (
+    AdvancedStrategyConfig,
     StrategyCapitalUpdate,
     StrategyConfigUpdate,
     StrategyInstance,
@@ -102,3 +103,9 @@ def update_strategy_symbol(strategy_id: str, payload: StrategySymbolUpdate, db: 
 @router.patch("/strategies/{strategy_id}/config")
 def update_strategy_config(strategy_id: str, payload: StrategyConfigUpdate, db: Session = Depends(get_db)):
     return _guard(lambda: _service(db).update_config(strategy_id, payload))
+
+
+@router.patch("/strategies/{strategy_id}/advanced-config")
+def update_strategy_advanced_config(strategy_id: str, payload: AdvancedStrategyConfig, db: Session = Depends(get_db)):
+    """Full-coverage config (per-action timeframes, candle counts, all modes, rounding, charges)."""
+    return _guard(lambda: _service(db).update_advanced_config(strategy_id, payload))

@@ -49,6 +49,21 @@ export const useAccountMetrics = () =>
 export const useBrokers = () =>
   useQuery({ queryKey: ["brokers"], queryFn: () => get<Broker[]>("/brokers") });
 
+export interface BuilderCatalog {
+  indicators: Array<{ id: string; label: string; fields: string[]; defaults: Record<string, number> }>;
+  candle_fields: string[];
+  operators: string[];
+  timeframes: string[];
+  condition_sources: string[];
+  condition_logic: string[];
+  stop_loss_modes: string[];
+  trailing_modes: string[];
+  target_modes: string[];
+}
+
+export const useBuilderCatalog = () =>
+  useQuery({ queryKey: ["builder-catalog"], queryFn: () => get<BuilderCatalog>("/strategy-builder/catalog"), staleTime: 600000 });
+
 export const useFyersStatus = () =>
   useQuery({ queryKey: ["fyers-status"], queryFn: () => get<FyersStatus>("/fyers/status"), refetchInterval: 20000 });
 
@@ -177,6 +192,14 @@ export function useStrategyActions() {
     updateConfig: make<{ id: string; body: Record<string, unknown> }>(
       ({ id, body }) => api.patch(`/strategies/${id}/config`, body),
       "Configuration saved"
+    ),
+    updateAdvancedConfig: make<{ id: string; body: Record<string, unknown> }>(
+      ({ id, body }) => api.patch(`/strategies/${id}/advanced-config`, body),
+      "Configuration saved"
+    ),
+    build: make<Record<string, unknown>>(
+      (body) => api.post("/strategy-builder", body),
+      "Strategy created"
     ),
     remove: useMutation({
       mutationFn: (id: string) => api.delete<{ undo_token: string }>(`/strategies/${id}`),
