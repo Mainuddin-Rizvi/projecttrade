@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAccountMetrics, useBrokers, useFyersStatus, useSymbolActions } from "@/lib/queries";
+import { api } from "@/lib/api";
 import { formatINR, cn } from "@/lib/utils";
 
 export default function BrokersPage() {
@@ -38,7 +39,7 @@ export default function BrokersPage() {
           <Badge variant={fyers?.feed?.connected ? "success" : "muted"}>{fyers?.feed?.connected ? "Connected" : "Offline"}</Badge>
           {fyers?.feed?.error && <span className="text-xs text-muted-foreground">({fyers.feed.error})</span>}
           {!fyers?.available && (
-            <a className="text-xs text-primary underline" href="http://localhost:8000/api/fyers/login" target="_blank" rel="noreferrer">
+            <a className="text-xs text-primary underline" href={`${api.defaults.baseURL}/fyers/login`} target="_blank" rel="noreferrer">
               Login to FYERS →
             </a>
           )}
