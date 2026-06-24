@@ -5,6 +5,9 @@ backend/data/
 **/fyers_token.json
 **/*.session
 
+# Runtime artifacts (written by scripts/go-live.sh)
+LIVE_URL.txt
+
 # Python
 __pycache__/
 *.pyc

@@ -1,5 +1,30 @@
 # Operations
 
+## Going live publicly (free, from this laptop)
+
+```bash
+./scripts/go-live.sh
+```
+
+One command that: installs `cloudflared` if missing, starts the Docker stack (and
+waits for the backend health check + frontend to respond), stops any stale tunnel,
+starts a fresh Cloudflare quick tunnel, waits for the new public URL, verifies it's
+actually reachable, prints it, and saves it to `LIVE_URL.txt`.
+
+**Re-run this any time the public link stops working** — most commonly after the
+laptop sleeps/wakes or the network drops. Quick tunnels have no fixed address, so a
+new URL is issued every time the tunnel restarts. If Docker Desktop itself didn't
+survive the sleep (the script will say `Cannot connect to the Docker daemon`), start
+it first: `systemctl --user start docker-desktop`, wait a few seconds, then re-run the
+script.
+
+This is a free quick tunnel with **no uptime guarantee** and **no built-in
+authentication** — anyone with the URL has the same access as you do on the dashboard
+(this app has no login wall by design; see [migration-notes.md](migration-notes.md)).
+Don't share the link further than you're comfortable with. For a stable address that
+survives restarts, you'd need a named Cloudflare Tunnel tied to a domain you own —
+ask if you want that set up instead.
+
 ## Daily run
 
 ```bash

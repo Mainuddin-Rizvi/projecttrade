@@ -227,6 +227,19 @@ data directory were correctly excluded by `.gitignore` before the first commit.
 
 ## 9. Exposing the app publicly (Cloudflare Tunnel)
 
+**Quickest path — one script does all of this for you:**
+
+```bash
+./scripts/go-live.sh
+```
+
+Installs `cloudflared` if missing, starts/heals the Docker stack, kills any stale
+tunnel, starts a fresh one, waits for the URL, verifies it's reachable, prints it, and
+saves it to `LIVE_URL.txt`. Safe to re-run any time the link dies (laptop sleep,
+network drop, etc.) — see [operations.md](operations.md#going-live-publicly-free-from-this-laptop)
+for the full explanation. The manual steps it automates are below, useful if you want
+to understand or customize the flow.
+
 ```bash
 curl -fsSL -o ~/.local/bin/cloudflared \
   https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
