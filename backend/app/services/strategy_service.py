@@ -29,6 +29,7 @@ from app.domain.schemas import (
     StrategyModeUpdate,
     StrategyNameUpdate,
     StrategySymbolUpdate,
+    timeframe_from_unit,
 )
 
 IST: tzinfo = ZoneInfo("Asia/Kolkata")
@@ -270,18 +271,64 @@ class StrategyService:
         return self.repo.upsert(strategy)
 
     def update_advanced_config(self, strategy_id: str, payload: AdvancedStrategyConfig) -> StrategyInstance:
-        """Full-coverage config merge. Only provided fields are written."""
+        """Full-coverage config merge — the entire rule set is stored in JSONB (DB level).
+
+        Accepts both the structured rule boxes (new redesigned editor) and the flat
+        engine keys; derives the flat keys from the boxes so the built-in engines keep
+        working unchanged.
+        """
         strategy = self.get_or_404(strategy_id)
         if strategy.status == StrategyStatus.RUNNING:
             raise StrategyError("Stop the strategy before changing its configuration")
         values = payload.model_dump(exclude_none=True)
-        if "timeframe" in values:
-            strategy.timeframe = values.pop("timeframe")
+        # Execution timeframe (value+unit preferred, else legacy string).
+        tf_value = values.pop("timeframe_value", None)
+        tf_unit = values.pop("timeframe_unit", None)
+        tf = values.pop("timeframe", None)
+        if tf_value is not None and tf_unit is not None:
+            strategy.timeframe = timeframe_from_unit(tf_value, tf_unit)
+            strategy.config["timeframe_value"] = tf_value
+            strategy.config["timeframe_unit"] = tf_unit
+        elif tf:
+            strategy.timeframe = tf
         if "capital" in values:
             strategy.capital = values.pop("capital")
+        mode = values.pop("mode", None)
+        if mode:
+            strategy.mode = ExecutionMode(mode)
         strategy.config.update(values)
-        # Keep legacy simulator aliases in sync for the built-in engines.
-        cfg = strategy.config
+        self._sync_engine_keys(strategy.config)
+        _reset_paper_engine(strategy_id)
+        return self.repo.upsert(strategy)
+
+    @staticmethod
+    def _sync_engine_keys(cfg: dict) -> None:
+        """Derive the flat keys the execution/backtest engines read from the structured
+        rule boxes, then keep the legacy simulator aliases in sync. Idempotent."""
+        sl = cfg.get("stop_loss")
+        if isinstance(sl, dict):
+            cfg["initial_sl_mode"] = sl.get("mode", cfg.get("initial_sl_mode", "PERCENT"))
+            cfg["initial_sl_value"] = sl.get("value", cfg.get("initial_sl_value", 1))
+        ts = cfg.get("trailing_stop")
+        if isinstance(ts, dict):
+            cfg["trailing_sl_mode"] = ts.get("mode", cfg.get("trailing_sl_mode", "POINTS"))
+            cfg["trailing_sl_every"] = ts.get("value", ts.get("every", cfg.get("trailing_sl_every", 1)))
+            cfg["trailing_sl_by"] = ts.get("by", ts.get("value", cfg.get("trailing_sl_by", 1)))
+        targets = cfg.get("targets")
+        if isinstance(targets, list) and targets and isinstance(targets[0], dict):
+            cfg["target_mode"] = targets[0].get("mode", cfg.get("target_mode", "PERCENT"))
+            cfg["target_value"] = targets[0].get("value", cfg.get("target_value", 15))
+        pl = cfg.get("profit_lock")
+        if isinstance(pl, dict):
+            cfg["profit_lock_mode"] = pl.get("mode", cfg.get("profit_lock_mode", "POINTS"))
+            cfg["profit_lock_by"] = pl.get("value", cfg.get("profit_lock_by", 1))
+            cfg["profit_trail_mode"] = pl.get("trail_mode", cfg.get("profit_trail_mode", "PERCENT"))
+            cfg["profit_trail_every"] = pl.get("trail_every", cfg.get("profit_trail_every", 5))
+        tt = cfg.get("trailing_target")
+        if isinstance(tt, dict):
+            cfg["target_trailing_enabled"] = tt.get("enabled", False)
+
+        # Legacy simulator aliases (used by the audited built-in engines).
         if cfg.get("initial_sl_mode") == "PERCENT" and "initial_sl_value" in cfg:
             cfg["initial_sl_pct"] = cfg["initial_sl_value"]
         if cfg.get("target_mode") == "PERCENT" and "target_value" in cfg:
@@ -295,14 +342,29 @@ class StrategyService:
             cfg["profit_lock_every_pct_above_target"] = cfg["profit_trail_every"]
         if cfg.get("profit_lock_mode") == "POINTS" and "profit_lock_by" in cfg:
             cfg["profit_lock_by_points"] = cfg["profit_lock_by"]
-        _reset_paper_engine(strategy_id)
-        return self.repo.upsert(strategy)
 
     def build(self, payload: StrategyBuilderRequest) -> dict:
         """Create a multi-condition strategy from the visual builder."""
         slug = re.sub(r"[^a-z0-9]+", "-", payload.name.lower()).strip("-") or "strategy"
         strategy_id = f"{slug}-{uuid4().hex[:8]}"
         user_id, account_id = self._default_owner()
+        timeframe = payload.execution_timeframe or timeframe_from_unit(
+            payload.execution_timeframe_value, payload.execution_timeframe_unit
+        )
+        config = {
+            "condition_logic": payload.condition_logic,
+            "conditions": [c.model_dump(mode="json") for c in payload.conditions],
+            "stop_loss": payload.stop_loss.model_dump(mode="json"),
+            "trailing_stop": payload.trailing_stop.model_dump(mode="json"),
+            "targets": [t.model_dump(mode="json") for t in payload.targets],
+            "trailing_target": payload.trailing_target.model_dump(mode="json"),
+            "profit_lock": payload.profit_lock.model_dump(mode="json"),
+            "apply_price_rounding": payload.apply_price_rounding,
+            "auto_start_paper": payload.auto_start_paper,
+            "execution_timeframe_value": payload.execution_timeframe_value,
+            "execution_timeframe_unit": payload.execution_timeframe_unit,
+        }
+        self._sync_engine_keys(config)
         instance = StrategyInstance(
             id=strategy_id,
             user_id=user_id,
@@ -310,19 +372,11 @@ class StrategyService:
             strategy_type="multi_condition_builder",
             broker_account_id=account_id,
             symbol=payload.symbol,
-            timeframe=payload.execution_timeframe,
-            mode=ExecutionMode.PAPER,
+            timeframe=timeframe,
+            mode=ExecutionMode(payload.mode),
             status=StrategyStatus.RUNNING if payload.auto_start_paper else StrategyStatus.STOPPED,
             capital=payload.capital,
-            config={
-                "condition_logic": payload.condition_logic,
-                "conditions": [c.model_dump(mode="json") for c in payload.conditions],
-                "stop_loss": payload.stop_loss.model_dump(mode="json"),
-                "trailing_stop": payload.trailing_stop.model_dump(mode="json"),
-                "target": payload.target.model_dump(mode="json"),
-                "apply_price_rounding": payload.apply_price_rounding,
-                "auto_start_paper": payload.auto_start_paper,
-            },
+            config=config,
         )
         saved = self.repo.upsert(instance)
         return {

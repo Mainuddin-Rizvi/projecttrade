@@ -34,34 +34,54 @@ SL / TSL / target / profit-lock rule set. Deleting shows an **Undo** toast.
 - Deleting a template cascades to its deployments and is undoable via a token.
 - 15m-high-break deployments force the `15m` timeframe on symbol change.
 
-## Strategy Builder (multi-condition)
+## Unified rule editor (Builder == Configure)
 
-The **Build Strategy** button opens a visual builder for fully custom strategies:
+The **Build Strategy** dialog and the **Configure** dialog render the *same* rule
+sections from one shared component (`StrategyForm.tsx`) — identical headings and field
+groupings. Every parameter (Stop Loss, Trailing Stop Loss, each Target, Profit Lock)
+is a single **RuleBox** with:
 
-- **Basics**: name, symbol, capital, execution timeframe.
-- **Entry conditions** (1–5, matched by ALL/ANY): each condition has its own **source**
-  (INDICATOR or CANDLE), indicator (RSI, Williams Fractal, SMA, EMA, MACD, Bollinger,
-  Supertrend, ATR, VWAP), field, operator (crosses/breaks/greater/less/equals), a value
-  or compare-field, **and its own timeframe**.
-- **Stop loss / Trailing stop**: each with a mode (the full catalog —
-  POINTS/PERCENT/BUYING_CANDLE_LOW/PREVIOUS_FRACTAL_LOW/SWING_LOW/SWING_HIGH_CANDLE_LOW/
-  PREVIOUS_N_CANDLE_LOW; trailing adds EVERY_CANDLE_LOW/PREVIOUS_CANDLE_LOW), value,
-  **timeframe**, and candle count.
-- **Target**: mode, value, trail-after-target toggle, trail-every and lock-by.
-- Apply price rounding, auto-start (paper).
+- a **Mode** dropdown (the structural option),
+- a **Value** input,
+- a **Percent / Fixed** basis toggle,
+- a **value + Unit** timeframe (`SEC / MIN / DAILY / WEEKLY / MONTHLY`),
+- a per-parameter **Round-Off** toggle (Apply Price Rounding),
+- and an **ON / OFF** switch for Trailing Stop Loss and Trailing Target.
 
-Built strategies are `multi_condition_builder` type. The option catalog comes from
-`GET /strategy-builder/catalog`. (The indicator compiler for live execution / backtest
-of builder strategies is not attached yet — same as the legacy build.)
+Sections: **Execution** (timeframe value+unit, capital, **Paper/Live** execution mode,
+global price rounding), **Entry conditions** (builder only — 1–10 conditions, each with
+source/indicator/field/operator/value and its own value+unit timeframe; no fractal-bars
+field), **Stop Loss**, **Trailing Stop Loss** (ON/OFF; options mirror Stop Loss exactly),
+**Targets** (multiple rows via **Add**), **Trailing Target** (ON/OFF), **Profit Lock**.
 
-## Advanced Configuration
+Mode catalog (`GET /strategy-builder/catalog`):
 
-The **Configure** dialog exposes the full rule set with **per-action timeframes**
-(entry, stop, trailing, target, re-entry), candle counts (for the `PREVIOUS_N_CANDLE_LOW`
-family), every stop/trailing mode, target trailing + profit-lock, fractal bars, price
-rounding, re-entry limits, and paper costs (brokerage / charges % / slippage). It posts
-to `PATCH /strategies/{id}/advanced-config`, which merges only the provided fields into
-the strategy's JSONB config and keeps the built-in engines' legacy aliases in sync.
+- **Stop Loss / Trailing** (identical): Percent, Fixed, Buying Candle Low, Previous
+  Fractal Low, Swing Low, **WF High Candle Low**, Every Candle Low, Previous Candle Low,
+  Previous N-Candle Low.
+- **Target**: Percent, Fixed, **Previous Fractal High**, **Previous Swing High**.
+- **Profit Lock**: Fixed, Percent, **Recent Swing Low**.
+- **Indicators** include volume-based ones: **Volume**, **OBV**, **Volume MA** (plus RSI,
+  Williams Fractal, SMA, EMA, MACD, Bollinger, Supertrend, ATR, VWAP).
+- **Exchanges**: ALL / NSE / BSE / **MCX**.
+
+### Storage — all at the DB level
+
+Both dialogs post the full structured rule set to `PATCH /strategies/{id}/advanced-config`
+(Configure) or `POST /strategy-builder` (Builder). The entire payload is stored in the
+`strategies.config` **JSONB column** (no config files). The service derives the flat keys
+the audited engines read (`initial_sl_mode/value`, `target_mode/value`, `trailing_sl_*`,
+`profit_lock_*`, plus the legacy aliases) from the structured boxes, so SMA_1/SMA_2 keep
+executing unchanged. Structural target/profit-lock modes and builder strategies are
+stored for the (not-yet-attached) indicator compiler.
+
+### Paper vs Live execution
+
+Every deployment has an execution **mode** — selectable both from the Mode badge in the
+deployments table and the **Execution mode** field in Configure/Builder. **Paper** runs
+through the live paper engine. **Live** order placement is credential-gated: it requires
+broker credentials *and* the master-live switch on the Risk screen; otherwise live orders
+are rejected (paper remains fully functional). Mode can only change while stopped.
 
 ## API
 

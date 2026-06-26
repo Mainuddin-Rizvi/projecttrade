@@ -31,25 +31,40 @@ def client():
 def test_catalog_exposes_full_option_set(client):
     cat = client.get("/api/strategy-builder/catalog").json()
     assert len(cat["indicators"]) >= 9
-    for mode in ("BUYING_CANDLE_LOW", "PREVIOUS_FRACTAL_LOW", "SWING_LOW", "PREVIOUS_N_CANDLE_LOW"):
-        assert mode in cat["stop_loss_modes"]
-    for mode in ("EVERY_CANDLE_LOW", "PREVIOUS_CANDLE_LOW"):
-        assert mode in cat["trailing_modes"]
-    assert len(cat["timeframes"]) == 9
+    indicator_ids = {i["id"] for i in cat["indicators"]}
+    assert "VOLUME" in indicator_ids  # volume-based indicator (item 14)
+    sl_ids = {m["id"] for m in cat["stop_loss_modes"]}
+    for mode in ("BUYING_CANDLE_LOW", "PREVIOUS_FRACTAL_LOW", "SWING_LOW",
+                 "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW"):
+        assert mode in sl_ids
+    # Trailing mirrors Stop Loss exactly (item 6).
+    assert {m["id"] for m in cat["trailing_modes"]} == sl_ids
+    target_ids = {m["id"] for m in cat["target_modes"]}
+    assert "PREVIOUS_FRACTAL_HIGH" in target_ids and "PREVIOUS_SWING_HIGH" in target_ids
+    assert "RECENT_SWING_LOW" in {m["id"] for m in cat["profit_lock_modes"]}
+    assert cat["timeframe_units"] == ["SEC", "MIN", "DAILY", "WEEKLY", "MONTHLY"]
+    assert "MCX" in cat["exchanges"]
+    assert cat["execution_modes"] == ["PAPER", "LIVE"]
 
 
-def test_build_multi_condition_strategy_with_per_action_timeframes(client):
+def test_build_with_units_multitarget_and_live_mode(client):
     payload = {
         "name": "Builder Test Strategy", "symbol": "NSE:NIFTY", "capital": 50000,
-        "execution_timeframe": "5m", "condition_logic": "ALL",
+        "execution_timeframe_value": 5, "execution_timeframe_unit": "MIN",
+        "mode": "PAPER", "condition_logic": "ALL",
         "conditions": [
-            {"source": "INDICATOR", "indicator": "RSI", "field": "VALUE", "operator": "CROSSES_ABOVE",
-             "value": 60, "timeframe": "15m", "parameters": {"length": 14}},
-            {"source": "CANDLE", "field": "CLOSE", "operator": "BREAKS_ABOVE", "compare_field": "HIGH", "timeframe": "5m"},
+            {"source": "INDICATOR", "indicator": "VOLUME", "field": "VALUE",
+             "operator": "GREATER_THAN", "value": 1000, "timeframe_value": 5, "timeframe_unit": "MIN"},
         ],
-        "stop_loss": {"mode": "SWING_LOW", "value": 1, "timeframe": "5m", "candle_count": 3},
-        "trailing_stop": {"mode": "PREVIOUS_CANDLE_LOW", "value": 1, "timeframe": "1m", "candle_count": 1},
-        "target": {"mode": "PERCENT", "value": 20, "trailing_enabled": True, "trail_mode": "PERCENT", "trail_every": 5, "lock_by": 2},
+        "stop_loss": {"mode": "SWING_LOW", "value": 1, "basis": "PERCENT",
+                      "timeframe_value": 5, "timeframe_unit": "MIN", "round_off": True},
+        "trailing_stop": {"enabled": True, "mode": "SWING_LOW", "value": 1, "by": 1, "round_off": True},
+        "targets": [
+            {"mode": "PERCENT", "value": 15, "round_off": True},
+            {"mode": "PREVIOUS_SWING_HIGH", "value": 0, "round_off": True},
+        ],
+        "trailing_target": {"enabled": True, "mode": "PERCENT", "value": 5},
+        "profit_lock": {"mode": "RECENT_SWING_LOW", "value": 1, "trail_mode": "PERCENT", "trail_every": 5},
         "apply_price_rounding": True, "auto_start_paper": False,
     }
     r = client.post("/api/strategy-builder", json=payload)
@@ -57,18 +72,23 @@ def test_build_multi_condition_strategy_with_per_action_timeframes(client):
     sid = r.json()["strategy"]["id"]
     try:
         s = r.json()["strategy"]
+        cfg = s["config"]
         assert s["strategy_type"] == "multi_condition_builder"
-        assert len(s["config"]["conditions"]) == 2
-        assert s["config"]["conditions"][0]["timeframe"] == "15m"
-        assert s["config"]["stop_loss"]["mode"] == "SWING_LOW"
-        # advanced config merges per-action timeframes + candle counts
-        adv = {"initial_sl_mode": "PREVIOUS_N_CANDLE_LOW", "initial_sl_candle_count": 5,
-               "trailing_timeframe": "1m", "target_timeframe": "15m", "apply_price_rounding": True}
-        ac = client.patch(f"/api/strategies/{sid}/advanced-config", json=adv)
+        assert s["timeframe"] == "5m"  # derived from 5 + MIN
+        assert len(cfg["targets"]) == 2  # multiple targets (item 5)
+        assert cfg["trailing_target"]["enabled"] is True  # trailing target toggle (item 8)
+        # engine flat keys derived from the structured boxes
+        assert cfg["initial_sl_mode"] == "SWING_LOW"
+        assert cfg["target_mode"] == "PERCENT" and cfg["target_value"] == 15
+        assert cfg["profit_lock_mode"] == "RECENT_SWING_LOW"
+        # advanced-config switches to LIVE and updates the SL box
+        ac = client.patch(f"/api/strategies/{sid}/advanced-config", json={
+            "mode": "LIVE", "timeframe_value": 15, "timeframe_unit": "MIN",
+            "stop_loss": {"mode": "PERCENT", "value": 2, "basis": "PERCENT", "round_off": True},
+        })
         assert ac.status_code == 200
-        cfg = ac.json()["config"]
-        assert cfg["initial_sl_mode"] == "PREVIOUS_N_CANDLE_LOW"
-        assert cfg["initial_sl_candle_count"] == 5
-        assert cfg["trailing_timeframe"] == "1m"
+        assert ac.json()["mode"] == "LIVE"
+        assert ac.json()["timeframe"] == "15m"
+        assert ac.json()["config"]["initial_sl_value"] == 2
     finally:
         client.delete(f"/api/strategies/{sid}")

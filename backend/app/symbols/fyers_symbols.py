@@ -136,9 +136,12 @@ def _read_rows(segment: str) -> list[list[str]]:
         return [row for row in csv.reader(handle) if row]
 
 
+_EXCHANGE_PREFIXES = ("NSE:", "BSE:", "MCX:")
+
+
 def _detect_fyers_symbol(row: list[str]) -> str:
     for value in row:
-        if ":" in value and ("NSE:" in value or "BSE:" in value):
+        if ":" in value and any(prefix in value for prefix in _EXCHANGE_PREFIXES):
             return value.strip()
     return ""
 

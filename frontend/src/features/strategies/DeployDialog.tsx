@@ -10,8 +10,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSymbolSearch } from "@/lib/queries";
 import type { Strategy, SymbolRecord } from "@/lib/types";
+
+const EXCHANGES = ["ALL", "NSE", "BSE", "MCX"];
 
 interface Props {
   template: Strategy;
@@ -27,8 +30,9 @@ export function DeployDialog({ template, open, onOpenChange, onDeploy }: Props) 
   const [strike, setStrike] = useState("");
   const [optionType, setOptionType] = useState("");
   const [search, setSearch] = useState("");
+  const [exchange, setExchange] = useState("ALL");
   const [showResults, setShowResults] = useState(false);
-  const { data: results = [] } = useSymbolSearch(search);
+  const { data: results = [] } = useSymbolSearch(search, "ALL", exchange);
 
   const pick = (r: SymbolRecord) => {
     setSymbol(r.symbol);
@@ -59,11 +63,18 @@ export function DeployDialog({ template, open, onOpenChange, onDeploy }: Props) 
           <DialogDescription>Assign this template to a broker instrument to start trading it.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
+          <div className="grid gap-1.5">
+            <Label>Exchange</Label>
+            <Select value={exchange} onValueChange={setExchange}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{EXCHANGES.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
           <div className="relative grid gap-1.5">
             <Label htmlFor="symsearch">Search instrument</Label>
             <Input
               id="symsearch"
-              placeholder="Type RELIANCE, NIFTY 23500 CE, SENSEX…"
+              placeholder="Type RELIANCE, NIFTY 23500 CE, CRUDEOIL…"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

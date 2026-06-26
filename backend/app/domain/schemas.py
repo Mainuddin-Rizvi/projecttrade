@@ -7,11 +7,30 @@ to the legacy shapes so behaviour and the API contract are preserved bit-for-bit
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.domain.enums import ExecutionMode, OrderSide, OrderType, StrategyStatus
 
 StrategyTimeframe = Literal["1m", "3m", "5m", "15m", "30m", "60m", "D", "W", "M"]
+# New unit-based timeframe vocabulary used by the redesigned rule editor.
+TimeframeUnit = Literal["SEC", "MIN", "DAILY", "WEEKLY", "MONTHLY"]
+
+
+def timeframe_from_unit(value: float, unit: str) -> str:
+    """Map a (value, unit) pair to the canonical timeframe string the engines use."""
+    unit = (unit or "MIN").upper()
+    n = max(1, int(value or 1))
+    if unit == "SEC":
+        return f"{n}s"
+    if unit == "MIN":
+        return f"{n}m"
+    if unit == "DAILY":
+        return "D"
+    if unit == "WEEKLY":
+        return "W"
+    if unit == "MONTHLY":
+        return "M"
+    return f"{n}m"
 
 
 class User(BaseModel):
@@ -122,64 +141,72 @@ class StrategyConfigUpdate(BaseModel):
         return value
 
 
-class AdvancedStrategyConfig(BaseModel):
-    """Permissive, full-coverage config update.
+class RuleBox(BaseModel):
+    """Unified rule editor shape used for Stop Loss / Trailing / Target / Profit Lock.
 
-    Every field is optional; only provided values are merged into the strategy's
-    JSONB config. Covers per-action timeframes, candle counts, the full stop/trailing
-    mode catalog, target trailing, fractal bars, price rounding and paper charges —
-    so the Configure dialog can expose every option without a rigid contract.
+    `mode` carries the structural option (or PERCENT/POINTS); `basis` is the
+    Percent/Fixed value type; the timeframe is value + unit; `round_off` is the
+    per-parameter price-rounding (Round-Off) toggle. Permissive so every UI option
+    is stored at the DB (JSONB) level even if the engine only consumes a subset.
     """
 
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = True
+    mode: str = "PERCENT"
+    value: float = 1
+    basis: Literal["PERCENT", "FIXED"] = "PERCENT"
+    timeframe_value: float = 1
+    timeframe_unit: TimeframeUnit = "MIN"
+    candle_count: int = Field(default=1, ge=1, le=100)
+    round_off: bool = False
+
+
+# Backwards-compatible aliases.
+StopRule = RuleBox
+TrailingRule = RuleBox
+TargetRule = RuleBox
+
+
+class AdvancedStrategyConfig(BaseModel):
+    """Permissive, full-coverage config update — stored entirely at the DB (JSONB) level.
+
+    Every field is optional and `extra="allow"` lets the redesigned rule editor send any
+    additional UI keys (units, per-parameter round-off, structured rule boxes, multiple
+    targets, toggles) which are merged verbatim into the strategy's config. The known
+    flat keys below are what the execution/backtest engines read, so the service keeps
+    them in sync from the structured payload.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
     # execution
-    timeframe: StrategyTimeframe | None = None
+    timeframe: str | None = None
+    timeframe_value: float | None = None
+    timeframe_unit: TimeframeUnit | None = None
     capital: float | None = Field(default=None, gt=0)
+    mode: Literal["PAPER", "LIVE"] | None = None
     fractal_bars: int | None = Field(default=None, ge=1, le=10)
     apply_price_rounding: bool | None = None
 
-    # per-action timeframes (default to execution timeframe when unset)
-    entry_timeframe: StrategyTimeframe | None = None
-    sl_timeframe: StrategyTimeframe | None = None
-    trailing_timeframe: StrategyTimeframe | None = None
-    target_timeframe: StrategyTimeframe | None = None
-    reentry_timeframe: StrategyTimeframe | None = None
+    # structured rule boxes (full UI fidelity, stored as-is)
+    stop_loss: RuleBox | None = None
+    trailing_stop: RuleBox | None = None
+    targets: list[RuleBox] | None = None
+    trailing_target: RuleBox | None = None
+    profit_lock: RuleBox | None = None
 
-    # initial stop loss
-    initial_sl_mode: Literal[
-        "PERCENT", "POINTS", "BUYING_CANDLE_LOW", "PREVIOUS_FRACTAL_LOW",
-        "SWING_LOW", "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW",
-    ] | None = None
+    # flat keys the engines consume (kept in sync from the structured boxes)
+    initial_sl_mode: str | None = None
     initial_sl_value: float | None = Field(default=None, ge=0)
-    initial_sl_candle_count: int | None = Field(default=None, ge=1, le=100)
-
-    # trailing stop
-    trailing_sl_mode: Literal[
-        "POINTS", "PERCENT", "EVERY_CANDLE_LOW", "PREVIOUS_CANDLE_LOW",
-        "PREVIOUS_FRACTAL_LOW", "SWING_LOW", "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW",
-    ] | None = None
+    trailing_sl_mode: str | None = None
     trailing_sl_every: float | None = Field(default=None, ge=0)
     trailing_sl_by: float | None = Field(default=None, ge=0)
-    trailing_sl_candle_count: int | None = Field(default=None, ge=1, le=100)
-
-    # target
-    target_mode: Literal["PERCENT", "POINTS"] | None = None
+    target_mode: str | None = None
     target_value: float | None = Field(default=None, ge=0)
-    target_trailing_enabled: bool | None = None
-
-    # profit lock / trail above target
-    profit_trail_mode: Literal["PERCENT", "POINTS"] | None = None
+    profit_trail_mode: str | None = None
     profit_trail_every: float | None = Field(default=None, ge=0)
-    profit_lock_mode: Literal["PERCENT", "POINTS"] | None = None
+    profit_lock_mode: str | None = None
     profit_lock_by: float | None = Field(default=None, ge=0)
-
-    # re-entry
-    reentry_enabled: bool | None = None
-    max_reentries: int | None = Field(default=None, ge=0, le=100)
-
-    # paper costs
-    paper_brokerage_per_order: float | None = Field(default=None, ge=0)
-    paper_other_charges_pct: float | None = Field(default=None, ge=0)
-    paper_slippage_bps: float | None = Field(default=None, ge=0)
 
 
 class BacktestRequest(BaseModel):
@@ -210,74 +237,38 @@ class TelegramConfigUpdate(BaseModel):
 
 
 class StrategyCondition(BaseModel):
-    source: Literal["INDICATOR", "CANDLE"]
+    # Permissive so the visual builder can carry extra UI metadata to the DB.
+    model_config = ConfigDict(extra="allow")
+    source: Literal["INDICATOR", "CANDLE"] = "INDICATOR"
     indicator: str = ""
-    field: str
-    operator: Literal[
-        "CROSSES_ABOVE",
-        "CROSSES_BELOW",
-        "GREATER_THAN",
-        "LESS_THAN",
-        "EQUALS",
-        "BREAKS_ABOVE",
-        "BREAKS_BELOW",
-    ]
+    field: str = "VALUE"
+    operator: str = "CROSSES_ABOVE"
     value: float | None = None
     compare_field: str | None = None
-    timeframe: StrategyTimeframe
+    # value + unit timeframe (e.g. 5 MIN). Legacy string `timeframe` still accepted.
+    timeframe: str = "5m"
+    timeframe_value: float = 5
+    timeframe_unit: TimeframeUnit = "MIN"
     parameters: dict = Field(default_factory=dict)
 
 
-class StopRule(BaseModel):
-    mode: Literal[
-        "POINTS",
-        "PERCENT",
-        "BUYING_CANDLE_LOW",
-        "PREVIOUS_FRACTAL_LOW",
-        "SWING_LOW",
-        "SWING_HIGH_CANDLE_LOW",
-        "PREVIOUS_N_CANDLE_LOW",
-    ]
-    value: float = Field(default=1, gt=0)
-    timeframe: StrategyTimeframe = "1m"
-    candle_count: int = Field(default=1, ge=1, le=100)
-
-
-class TrailingRule(BaseModel):
-    mode: Literal[
-        "POINTS",
-        "PERCENT",
-        "EVERY_CANDLE_LOW",
-        "PREVIOUS_CANDLE_LOW",
-        "PREVIOUS_FRACTAL_LOW",
-        "SWING_LOW",
-        "SWING_HIGH_CANDLE_LOW",
-        "PREVIOUS_N_CANDLE_LOW",
-    ]
-    value: float = Field(default=1, gt=0)
-    timeframe: StrategyTimeframe = "1m"
-    candle_count: int = Field(default=1, ge=1, le=100)
-
-
-class TargetRule(BaseModel):
-    mode: Literal["POINTS", "PERCENT"]
-    value: float = Field(gt=0)
-    trailing_enabled: bool = False
-    trail_mode: Literal["POINTS", "PERCENT"] = "POINTS"
-    trail_every: float = Field(default=1, gt=0)
-    lock_by: float = Field(default=1, gt=0)
-
-
 class StrategyBuilderRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
     name: str = Field(min_length=3, max_length=80)
     symbol: str = Field(min_length=3)
     capital: float = Field(gt=0)
-    execution_timeframe: StrategyTimeframe
+    # Execution timeframe as value + unit (canonical string derived server-side).
+    execution_timeframe_value: float = 5
+    execution_timeframe_unit: TimeframeUnit = "MIN"
+    execution_timeframe: str | None = None  # optional legacy override
+    mode: Literal["PAPER", "LIVE"] = "PAPER"
     condition_logic: Literal["ALL", "ANY"] = "ALL"
-    conditions: list[StrategyCondition] = Field(min_length=1, max_length=5)
-    stop_loss: StopRule
-    trailing_stop: TrailingRule
-    target: TargetRule
+    conditions: list[StrategyCondition] = Field(min_length=1, max_length=10)
+    stop_loss: RuleBox = Field(default_factory=RuleBox)
+    trailing_stop: RuleBox = Field(default_factory=RuleBox)
+    targets: list[RuleBox] = Field(default_factory=lambda: [RuleBox(value=15)])
+    trailing_target: RuleBox = Field(default_factory=lambda: RuleBox(enabled=False))
+    profit_lock: RuleBox = Field(default_factory=lambda: RuleBox(mode="POINTS", basis="FIXED"))
     apply_price_rounding: bool = True
     auto_start_paper: bool = False
 

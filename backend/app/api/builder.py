@@ -15,6 +15,29 @@ router = APIRouter(tags=["builder"])
 def strategy_builder_catalog():
     """Everything the builder UI needs: indicators, candle fields, operators,
     timeframes (per condition/action), and the full stop/trailing mode catalog."""
+    # Stop Loss and Trailing Stop Loss share an identical option set (mirrored).
+    stop_modes = [
+        {"id": "PERCENT", "label": "Percent"},
+        {"id": "POINTS", "label": "Fixed (points)"},
+        {"id": "BUYING_CANDLE_LOW", "label": "Buying Candle Low"},
+        {"id": "PREVIOUS_FRACTAL_LOW", "label": "Previous Fractal Low"},
+        {"id": "SWING_LOW", "label": "Swing Low"},
+        {"id": "SWING_HIGH_CANDLE_LOW", "label": "WF High Candle Low"},
+        {"id": "EVERY_CANDLE_LOW", "label": "Every Candle Low"},
+        {"id": "PREVIOUS_CANDLE_LOW", "label": "Previous Candle Low"},
+        {"id": "PREVIOUS_N_CANDLE_LOW", "label": "Previous N-Candle Low"},
+    ]
+    target_modes = [
+        {"id": "PERCENT", "label": "Percent"},
+        {"id": "POINTS", "label": "Fixed (points)"},
+        {"id": "PREVIOUS_FRACTAL_HIGH", "label": "Previous Fractal High"},
+        {"id": "PREVIOUS_SWING_HIGH", "label": "Previous Swing High"},
+    ]
+    profit_lock_modes = [
+        {"id": "POINTS", "label": "Fixed (points)"},
+        {"id": "PERCENT", "label": "Percent"},
+        {"id": "RECENT_SWING_LOW", "label": "Recent Swing Low"},
+    ]
     return {
         "indicators": [
             {"id": "RSI", "label": "RSI", "fields": ["VALUE"], "defaults": {"length": 14}},
@@ -26,24 +49,28 @@ def strategy_builder_catalog():
             {"id": "SUPERTREND", "label": "Supertrend", "fields": ["VALUE", "DIRECTION"], "defaults": {"length": 10, "multiplier": 3}},
             {"id": "ATR", "label": "ATR", "fields": ["VALUE"], "defaults": {"length": 14}},
             {"id": "VWAP", "label": "VWAP", "fields": ["VALUE"], "defaults": {}},
+            {"id": "VOLUME", "label": "Volume", "fields": ["VALUE", "AVERAGE"], "defaults": {"length": 20}},
+            {"id": "OBV", "label": "On-Balance Volume", "fields": ["VALUE"], "defaults": {}},
+            {"id": "VOLUME_MA", "label": "Volume Moving Average", "fields": ["VALUE"], "defaults": {"length": 20}},
         ],
-        "candle_fields": ["OPEN", "HIGH", "LOW", "CLOSE"],
+        "candle_fields": ["OPEN", "HIGH", "LOW", "CLOSE", "VOLUME"],
         "operators": [
             "CROSSES_ABOVE", "CROSSES_BELOW", "GREATER_THAN", "LESS_THAN",
             "EQUALS", "BREAKS_ABOVE", "BREAKS_BELOW",
         ],
+        # Legacy timeframe strings kept for compatibility; the editor uses units below.
         "timeframes": ["1m", "3m", "5m", "15m", "30m", "60m", "D", "W", "M"],
+        "timeframe_units": ["SEC", "MIN", "DAILY", "WEEKLY", "MONTHLY"],
+        "value_basis": ["PERCENT", "FIXED"],
+        "exchanges": ["ALL", "NSE", "BSE", "MCX"],
+        "execution_modes": ["PAPER", "LIVE"],
         "condition_sources": ["INDICATOR", "CANDLE"],
         "condition_logic": ["ALL", "ANY"],
-        "stop_loss_modes": [
-            "POINTS", "PERCENT", "BUYING_CANDLE_LOW", "PREVIOUS_FRACTAL_LOW",
-            "SWING_LOW", "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW",
-        ],
-        "trailing_modes": [
-            "POINTS", "PERCENT", "EVERY_CANDLE_LOW", "PREVIOUS_CANDLE_LOW",
-            "PREVIOUS_FRACTAL_LOW", "SWING_LOW", "SWING_HIGH_CANDLE_LOW", "PREVIOUS_N_CANDLE_LOW",
-        ],
-        "target_modes": ["POINTS", "PERCENT"],
+        # Trailing mirrors Stop Loss exactly (item 6).
+        "stop_loss_modes": stop_modes,
+        "trailing_modes": stop_modes,
+        "target_modes": target_modes,
+        "profit_lock_modes": profit_lock_modes,
         "rounding_rule": {
             "fraction_above_half": "Round down to integer",
             "fraction_half_or_below": "Round down and subtract 1 point",

@@ -49,16 +49,26 @@ export const useAccountMetrics = () =>
 export const useBrokers = () =>
   useQuery({ queryKey: ["brokers"], queryFn: () => get<Broker[]>("/brokers") });
 
+export interface ModeOption {
+  id: string;
+  label: string;
+}
+
 export interface BuilderCatalog {
   indicators: Array<{ id: string; label: string; fields: string[]; defaults: Record<string, number> }>;
   candle_fields: string[];
   operators: string[];
   timeframes: string[];
+  timeframe_units: string[];
+  value_basis: string[];
+  exchanges: string[];
+  execution_modes: string[];
   condition_sources: string[];
   condition_logic: string[];
-  stop_loss_modes: string[];
-  trailing_modes: string[];
-  target_modes: string[];
+  stop_loss_modes: ModeOption[];
+  trailing_modes: ModeOption[];
+  target_modes: ModeOption[];
+  profit_lock_modes: ModeOption[];
 }
 
 export const useBuilderCatalog = () =>
@@ -70,10 +80,13 @@ export const useFyersStatus = () =>
 export const useSymbolStatus = () =>
   useQuery({ queryKey: ["symbol-status"], queryFn: () => get<{ files: Record<string, { exists: boolean; size: number }> }>("/symbols/status") });
 
-export function useSymbolSearch(query: string, assetType = "ALL") {
+export function useSymbolSearch(query: string, assetType = "ALL", exchange = "ALL") {
   return useQuery({
-    queryKey: ["symbol-search", query, assetType],
-    queryFn: () => get<SymbolRecord[]>(`/symbols/search?q=${encodeURIComponent(query)}&limit=20&asset_type=${assetType}`),
+    queryKey: ["symbol-search", query, assetType, exchange],
+    queryFn: () =>
+      get<SymbolRecord[]>(
+        `/symbols/search?q=${encodeURIComponent(query)}&limit=20&asset_type=${assetType}&exchange=${exchange}`
+      ),
     enabled: query.trim().length >= 2,
   });
 }

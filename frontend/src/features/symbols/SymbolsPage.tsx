@@ -5,12 +5,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSymbolSearch, useSymbolStatus, useSymbolActions } from "@/lib/queries";
 
+const EXCHANGES = ["ALL", "NSE", "BSE", "MCX"];
+
 export default function SymbolsPage() {
   const [query, setQuery] = useState("");
-  const { data: results = [], isFetching } = useSymbolSearch(query);
+  const [exchange, setExchange] = useState("ALL");
+  const { data: results = [], isFetching } = useSymbolSearch(query, "ALL", exchange);
   const { data: status } = useSymbolStatus();
   const { refreshMaster } = useSymbolActions();
 
@@ -44,12 +48,19 @@ export default function SymbolsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Input
-            placeholder="Type RELIANCE, NIFTY 23500 CE, SENSEX…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            autoFocus
-          />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Select value={exchange} onValueChange={setExchange}>
+              <SelectTrigger className="sm:w-32"><SelectValue /></SelectTrigger>
+              <SelectContent>{EXCHANGES.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent>
+            </Select>
+            <Input
+              className="flex-1"
+              placeholder="Type RELIANCE, NIFTY 23500 CE, CRUDEOIL…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              autoFocus
+            />
+          </div>
           <Table>
             <TableHeader>
               <TableRow>
