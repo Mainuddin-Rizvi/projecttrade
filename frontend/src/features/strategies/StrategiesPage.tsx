@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Square, Settings2, Trash2, Rocket, Wand2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,8 +14,12 @@ import {
 } from "@/lib/queries";
 import type { Strategy } from "@/lib/types";
 import { DeployDialog } from "./DeployDialog";
-import { ConfigureDialog } from "./ConfigureDialog";
-import { BuilderDialog } from "./BuilderDialog";
+import { ConfigurePanel } from "./ConfigurePanel";
+import { BuilderPanel } from "./BuilderPanel";
+
+// Inline editor opened below the tables (no modal): build a new strategy or configure
+// an existing deployment.
+type Editor = { kind: "build" } | { kind: "configure"; strategy: Strategy } | null;
 
 function Pnl({ value }: { value: number | null | undefined }) {
   if (value === null || value === undefined) return <span className="text-muted-foreground">—</span>;
@@ -33,8 +37,13 @@ export default function StrategiesPage() {
   const actions = useStrategyActions();
 
   const [deployFrom, setDeployFrom] = useState<Strategy | null>(null);
-  const [configure, setConfigure] = useState<Strategy | null>(null);
-  const [builderOpen, setBuilderOpen] = useState(false);
+  const [editor, setEditor] = useState<Editor>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  // Smoothly scroll the inline editor into view whenever it opens/changes.
+  useEffect(() => {
+    if (editor) editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [editor]);
 
   const templates = useMemo(() => strategies.filter((s) => s.is_template), [strategies]);
   const deployments = useMemo(() => strategies.filter((s) => !s.is_template), [strategies]);
@@ -50,8 +59,8 @@ export default function StrategiesPage() {
         title="Strategies"
         description="Reusable strategy templates and their deployed instruments."
         actions={
-          <Button onClick={() => setBuilderOpen(true)}>
-            <Wand2 className="h-4 w-4" /> Build Strategy
+          <Button onClick={() => setEditor(editor?.kind === "build" ? null : { kind: "build" })}>
+            <Wand2 className="h-4 w-4" /> {editor?.kind === "build" ? "Close Builder" : "Build Strategy"}
           </Button>
         }
       />
@@ -169,7 +178,18 @@ export default function StrategiesPage() {
                             <Play className="h-4 w-4 text-success" />
                           </Button>
                         )}
-                        <Button size="icon" variant="ghost" title="Configure" onClick={() => setConfigure(s)}>
+                        <Button
+                          size="icon"
+                          variant={editor?.kind === "configure" && editor.strategy.id === s.id ? "secondary" : "ghost"}
+                          title="Configure"
+                          onClick={() =>
+                            setEditor(
+                              editor?.kind === "configure" && editor.strategy.id === s.id
+                                ? null
+                                : { kind: "configure", strategy: s }
+                            )
+                          }
+                        >
                           <Settings2 className="h-4 w-4" />
                         </Button>
                         <Button
@@ -198,6 +218,31 @@ export default function StrategiesPage() {
         </CardContent>
       </Card>
 
+      {/* Inline editor (opens on the same page, below the tables) */}
+      {editor && (
+        <div ref={editorRef} className="scroll-mt-4">
+          {editor.kind === "build" ? (
+            <BuilderPanel
+              onClose={() => setEditor(null)}
+              onCreate={(body) => actions.build.mutate(body, { onSuccess: () => setEditor(null) })}
+            />
+          ) : (
+            <ConfigurePanel
+              key={editor.strategy.id}
+              strategy={editor.strategy}
+              onClose={() => setEditor(null)}
+              onSave={(body) =>
+                actions.updateAdvancedConfig.mutate(
+                  { id: editor.strategy.id, body },
+                  { onSuccess: () => setEditor(null) }
+                )
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {/* Deploy stays a quick modal (small, single-purpose) */}
       {deployFrom && (
         <DeployDialog
           template={deployFrom}
@@ -208,21 +253,6 @@ export default function StrategiesPage() {
           }
         />
       )}
-      {configure && (
-        <ConfigureDialog
-          strategy={configure}
-          open={!!configure}
-          onOpenChange={(o) => !o && setConfigure(null)}
-          onSave={(body) =>
-            actions.updateAdvancedConfig.mutate({ id: configure.id, body }, { onSuccess: () => setConfigure(null) })
-          }
-        />
-      )}
-      <BuilderDialog
-        open={builderOpen}
-        onOpenChange={setBuilderOpen}
-        onCreate={(body) => actions.build.mutate(body, { onSuccess: () => setBuilderOpen(false) })}
-      />
     </div>
   );
 }

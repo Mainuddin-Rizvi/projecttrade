@@ -36,10 +36,13 @@ SL / TSL / target / profit-lock rule set. Deleting shows an **Undo** toast.
 
 ## Unified rule editor (Builder == Configure)
 
-The **Build Strategy** dialog and the **Configure** dialog render the *same* rule
-sections from one shared component (`StrategyForm.tsx`) — identical headings and field
-groupings. Every parameter (Stop Loss, Trailing Stop Loss, each Target, Profit Lock)
-is a single **RuleBox** with:
+Both **Build Strategy** and **Configure** open as an **inline panel on the same page**
+(expanding below the tables with a smooth scroll, not a modal pop-up), so the dense
+form has full width and the page context stays visible. Clicking the same Configure
+button (or "Close Builder") collapses the panel. They render the *same* rule sections
+from one shared component (`StrategyForm.tsx`) — identical headings and field groupings.
+Every parameter (Stop Loss, Trailing Stop Loss, each Target, Profit Lock) is a single
+**RuleBox** with:
 
 - a **Mode** dropdown (the structural option),
 - a **Value** input,

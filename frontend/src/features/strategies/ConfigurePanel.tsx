@@ -1,12 +1,6 @@
 import { useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { X } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useBuilderCatalog } from "@/lib/queries";
 import type { Strategy } from "@/lib/types";
@@ -14,8 +8,7 @@ import { StrategyRuleSections, stateFromConfig, stateToPayload, type RuleSection
 
 interface Props {
   strategy: Strategy;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   onSave: (body: Record<string, unknown>) => void;
 }
 
@@ -26,7 +19,7 @@ const FALLBACK = {
   profit_lock_modes: [{ id: "POINTS", label: "Fixed (points)" }, { id: "PERCENT", label: "Percent" }],
 };
 
-export function ConfigureDialog({ strategy, open, onOpenChange, onSave }: Props) {
+export function ConfigurePanel({ strategy, onClose, onSave }: Props) {
   const { data: catalog } = useBuilderCatalog();
   const [state, setState] = useState<RuleSectionsState>(() =>
     stateFromConfig({
@@ -38,22 +31,25 @@ export function ConfigureDialog({ strategy, open, onOpenChange, onSave }: Props)
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Configure “{strategy.name}”</DialogTitle>
-          <DialogDescription>
-            Full rule set with per-parameter timeframe, basis and rounding. Stop the strategy before changing.
-          </DialogDescription>
-        </DialogHeader>
-
+    <Card className="border-primary/40 ring-1 ring-primary/20">
+      <CardHeader className="flex flex-row items-center justify-between border-b">
+        <div>
+          <CardTitle>Configure “{strategy.name}”</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            {strategy.symbol || "no instrument"} · stop the strategy before saving changes
+          </p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
+          <X className="h-4 w-4" />
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-4 pt-5">
         <StrategyRuleSections state={state} onChange={setState} catalog={catalog ?? FALLBACK} />
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+        <div className="flex justify-end gap-2 border-t pt-4">
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button onClick={() => onSave(stateToPayload(state))}>Save configuration</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
