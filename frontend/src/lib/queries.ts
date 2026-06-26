@@ -77,6 +77,41 @@ export const useBuilderCatalog = () =>
 export const useFyersStatus = () =>
   useQuery({ queryKey: ["fyers-status"], queryFn: () => get<FyersStatus>("/fyers/status"), refetchInterval: 20000 });
 
+export const useFyersAccounts = () =>
+  useQuery({
+    queryKey: ["fyers-accounts"],
+    queryFn: () => get<import("./types").FyersAccountStatus[]>("/fyers/accounts"),
+    refetchInterval: 20000,
+  });
+
+export function useAccountActions() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["account-metrics"] });
+    qc.invalidateQueries({ queryKey: ["fyers-accounts"] });
+    qc.invalidateQueries({ queryKey: ["brokers"] });
+    qc.invalidateQueries({ queryKey: ["strategies"] });
+  };
+  return {
+    create: useMutation({
+      mutationFn: (body: Record<string, unknown>) => api.post("/accounts", body),
+      onSuccess: () => { refresh(); toast.success("Account added"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+    updateCredentials: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
+        api.patch(`/accounts/${id}/credentials`, body),
+      onSuccess: () => { refresh(); toast.success("Credentials updated — reconnect FYERS"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => api.delete(`/accounts/${id}`),
+      onSuccess: () => { refresh(); toast.success("Account removed"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+  };
+}
+
 export const useSymbolStatus = () =>
   useQuery({ queryKey: ["symbol-status"], queryFn: () => get<{ files: Record<string, { exists: boolean; size: number }> }>("/symbols/status") });
 

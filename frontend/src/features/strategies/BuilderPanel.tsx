@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useBuilderCatalog, useSymbolSearch } from "@/lib/queries";
+import { useBuilderCatalog, useSymbolSearch, useAccountMetrics } from "@/lib/queries";
 import type { SymbolRecord } from "@/lib/types";
 import {
   StrategyRuleSections,
@@ -53,7 +53,9 @@ export function BuilderPanel({ onClose, onCreate }: Props) {
   const candleFields = catalog?.candle_fields ?? ["OPEN", "HIGH", "LOW", "CLOSE", "VOLUME"];
   const exchanges = catalog?.exchanges ?? ["ALL", "NSE", "BSE", "MCX"];
 
+  const { data: accountRows = [] } = useAccountMetrics();
   const [name, setName] = useState("");
+  const [brokerAccountId, setBrokerAccountId] = useState("");
   const [symbol, setSymbol] = useState("");
   const [search, setSearch] = useState("");
   const [exchange, setExchange] = useState("ALL");
@@ -89,6 +91,7 @@ export function BuilderPanel({ onClose, onCreate }: Props) {
     onCreate({
       name: name.trim(),
       symbol: symbol.trim(),
+      broker_account_id: brokerAccountId,
       capital: payload.capital,
       mode: payload.mode,
       execution_timeframe_value: payload.timeframe_value,
@@ -141,6 +144,16 @@ export function BuilderPanel({ onClose, onCreate }: Props) {
               <Select value={exchange} onValueChange={setExchange}>
                 <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
                 <SelectContent>{exchanges.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1 sm:col-span-2">
+              <Label className="text-[10px]">Broker account (who runs it)</Label>
+              <Select value={brokerAccountId || "__default__"} onValueChange={(v) => setBrokerAccountId(v === "__default__" ? "" : v)}>
+                <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__default__">Default account</SelectItem>
+                  {accountRows.map((a) => <SelectItem key={a.account_id} value={a.account_id}>{a.username} · {a.broker}</SelectItem>)}
+                </SelectContent>
               </Select>
             </div>
           </div>

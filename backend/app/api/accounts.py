@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import get_db
-from app.domain.schemas import AccountCreate
+from app.domain.schemas import AccountCreate, AccountCredentialsUpdate
 from app.services.account_service import AccountError, AccountService
 
 router = APIRouter(tags=["accounts"])
@@ -31,6 +31,22 @@ def account_metrics(db: Session = Depends(get_db)):
 def create_account(payload: AccountCreate, db: Session = Depends(get_db)):
     try:
         return AccountService(db).create_account(payload)
+    except AccountError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.patch("/accounts/{account_id}/credentials")
+def update_account_credentials(account_id: str, payload: AccountCredentialsUpdate, db: Session = Depends(get_db)):
+    try:
+        return AccountService(db).update_credentials(account_id, payload)
+    except AccountError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.delete("/accounts/{account_id}")
+def delete_account(account_id: str, db: Session = Depends(get_db)):
+    try:
+        return AccountService(db).delete_account(account_id)
     except AccountError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 

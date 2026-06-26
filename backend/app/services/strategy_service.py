@@ -347,7 +347,13 @@ class StrategyService:
         """Create a multi-condition strategy from the visual builder."""
         slug = re.sub(r"[^a-z0-9]+", "-", payload.name.lower()).strip("-") or "strategy"
         strategy_id = f"{slug}-{uuid4().hex[:8]}"
-        user_id, account_id = self._default_owner()
+        if payload.broker_account_id:
+            account = self.db.get(m.BrokerAccountModel, payload.broker_account_id)
+            if not account:
+                raise StrategyError("Selected broker account not found", status_code=404)
+            user_id, account_id = account.user_id, account.id
+        else:
+            user_id, account_id = self._default_owner()
         timeframe = payload.execution_timeframe or timeframe_from_unit(
             payload.execution_timeframe_value, payload.execution_timeframe_unit
         )

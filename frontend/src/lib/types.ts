@@ -194,6 +194,15 @@ export interface FyersStatus {
   feed?: { token_available: boolean; connected: boolean; error: string | null };
 }
 
+export interface FyersAccountStatus {
+  account_id: string;
+  display_name: string;
+  broker?: string;
+  available: boolean;
+  connected: boolean;
+  credentials_configured: boolean;
+}
+
 export interface Broker {
   id: string;
   user_id: string;

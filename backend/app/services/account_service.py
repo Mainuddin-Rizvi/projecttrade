@@ -20,7 +20,7 @@ from app.core.security import encrypt_dict
 from app.db import models as m
 from app.db.repositories import account_to_domain, trade_to_domain, user_to_domain
 from app.domain.enums import StrategyStatus
-from app.domain.schemas import AccountCreate
+from app.domain.schemas import AccountCreate, AccountCredentialsUpdate
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -110,6 +110,37 @@ class AccountService:
             "broker_account": account_to_domain(self.db.get(m.BrokerAccountModel, account_id)),
             "strategy_id": clone.id,
         }
+
+    def update_credentials(self, account_id: str, payload: AccountCredentialsUpdate) -> dict:
+        account = self.db.get(m.BrokerAccountModel, account_id)
+        if not account:
+            raise AccountError("Broker account not found", status_code=404)
+        credentials = {k: v.strip() for k, v in payload.model_dump().items() if v and v.strip()}
+        account.encrypted_credentials = encrypt_dict(credentials) if credentials else ""
+        account.credentials_configured = bool(credentials)
+        account.connected = False  # must re-authenticate after a credential change
+        account.connection_note = (
+            "Credentials updated (encrypted); reconnect FYERS to authenticate."
+            if credentials else "Credentials cleared."
+        )
+        self.db.commit()
+        return account_to_domain(account).model_dump()
+
+    def delete_account(self, account_id: str) -> dict:
+        account = self.db.get(m.BrokerAccountModel, account_id)
+        if not account:
+            raise AccountError("Broker account not found", status_code=404)
+        # Remove the account's deployments (templates stay shared).
+        deployments = self.db.scalars(
+            select(m.StrategyModel).where(
+                m.StrategyModel.broker_account_id == account_id, m.StrategyModel.is_template.is_(False)
+            )
+        ).all()
+        for dep in deployments:
+            self.db.delete(dep)
+        self.db.delete(account)
+        self.db.commit()
+        return {"deleted": account_id, "removed_deployments": len(deployments)}
 
     def account_metrics(self) -> list[dict]:
         today = datetime.now(IST).date()

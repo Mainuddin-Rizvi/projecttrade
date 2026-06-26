@@ -71,6 +71,20 @@ class AccountCreate(BaseModel):
     websocket_url: str = ""
 
 
+class AccountCredentialsUpdate(BaseModel):
+    """Update an existing broker account's (encrypted) API credentials."""
+    client_id: str = ""
+    api_key: str = ""
+    api_secret: str = ""
+    redirect_uri: str = ""
+    vendor_code: str = ""
+    imei: str = ""
+    totp_secret: str = ""
+    login_id: str = ""
+    api_base_url: str = ""
+    websocket_url: str = ""
+
+
 class StrategyInstance(BaseModel):
     id: str
     user_id: str
@@ -257,6 +271,8 @@ class StrategyBuilderRequest(BaseModel):
     name: str = Field(min_length=3, max_length=80)
     symbol: str = Field(min_length=3)
     capital: float = Field(gt=0)
+    # Which broker account runs this strategy (multi-account). Empty = default owner.
+    broker_account_id: str = ""
     # Execution timeframe as value + unit (canonical string derived server-side).
     execution_timeframe_value: float = 5
     execution_timeframe_unit: TimeframeUnit = "MIN"

@@ -1,20 +1,30 @@
-# Feature: Brokers & Users
+# Feature: Brokers & Users (multi-account)
 
-User accounts, broker connections, and per-account P&L (`/brokers`).
+Connect **multiple FYERS accounts — one per person** — and assign strategies to each
+(`/brokers`). Each account authenticates with its **own FYERS app** (its own
+client_id/secret/redirect) and keeps its **own access token**, so you can run the
+platform for yourself and your friends side by side from one install.
 
-## Shows
+## How multi-account works
 
-- **Accounts table** — user, broker, assigned strategy templates, connection status,
-  today & overall P&L (aggregated from that account's deployment trades).
-- **Broker connections** — every broker account plus the FYERS and INDstocks API
-  status tiles (connected/offline, live badge).
+- Each broker account stores its own credentials, **encrypted at rest** (Fernet,
+  `app/core/security.py`) in `broker_accounts.encrypted_credentials` — never returned by
+  the API.
+- FYERS OAuth is **per account**: the login URL is built from that account's client_id
+  and carries `state=acct:<account_id>`. After consent, the callback reads the state and
+  saves the token to a per-account file `fyers_token__<account_id>.json`. The global
+  `.env` FYERS credentials remain a "default account" (`fyers_token.json`).
+- Strategies carry `broker_account_id`, so each deployment runs under a specific account.
+  Backtests use that account's FYERS token (falling back to the default when unset).
 
-## Accounts & credentials
+## UI
 
-Creating an account (`POST /api/accounts`) creates a user, a broker account, and clones
-the chosen strategy template onto it. Broker secrets (API key/secret, TOTP, etc.) are
-**encrypted at rest** (Fernet, `app/core/security.py`) in `broker_accounts.encrypted_credentials`
-and are never returned by the API.
+- **Add Account** (inline form): person name/mobile/email, broker, the FYERS
+  client-id/secret/redirect, and the strategy template to clone onto the new account.
+- **Accounts table**: per-account FYERS status (Connected / Not logged in / No
+  credentials), a **Connect** button that runs that account's FYERS login, **edit
+  credentials**, **remove**, and overall P&L.
+- The **Strategy Builder** has a "Broker account (who runs it)" selector.
 
 Supported brokers come from the **broker registry** (`app/brokers/registry.py`):
 `paper`, `fyers`, `shoonya`, `indstocks`. Adding a broker = add an adapter + register it.
@@ -27,12 +37,18 @@ Supported brokers come from the **broker registry** (`app/brokers/registry.py`):
 | GET | `/api/brokers` | broker accounts + FYERS/INDstocks status |
 | GET | `/api/account-metrics` | per-account P&L |
 | POST | `/api/accounts` | create user + account (clones a strategy) |
+| PATCH | `/api/accounts/{id}/credentials` | update an account's encrypted credentials |
+| DELETE | `/api/accounts/{id}` | remove an account (+ its deployments) |
+| GET | `/api/fyers/accounts` | FYERS connection status for every FYERS account |
+| GET | `/api/fyers/login?account_id=` | start FYERS OAuth for a specific account |
+| GET | `/api/fyers/status?account_id=` | a specific account's FYERS status |
 | GET | `/api/indstocks/status` | INDstocks readiness |
 
 ## Notes
 
-Live FYERS/Shoonya order placement and INDstocks H-Level/OI are **credential-gated**
-(Phase 2 wires the FYERS feed/reconnect). Paper accounts are fully functional now.
+Live FYERS/Shoonya order placement and INDstocks H-Level/OI remain **credential-gated**
+(need real credentials + the master-live switch on Risk). Paper accounts are fully
+functional. Each person must complete their own FYERS login from the Connect button.
 
 ## Code
 
