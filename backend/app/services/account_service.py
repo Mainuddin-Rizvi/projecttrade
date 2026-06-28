@@ -16,11 +16,11 @@ from sqlalchemy.orm import Session
 from app.brokers.fyers_auth import token_status
 from app.brokers.registry import broker_registry
 from app.core.config import settings
-from app.core.security import encrypt_dict
+from app.core.security import decrypt_dict, encrypt_dict
 from app.db import models as m
 from app.db.repositories import account_to_domain, trade_to_domain, user_to_domain
 from app.domain.enums import StrategyStatus
-from app.domain.schemas import AccountCreate, AccountCredentialsUpdate
+from app.domain.schemas import AccountCreate, AccountCredentialsUpdate, AccountProfileUpdate
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -61,15 +61,31 @@ class AccountService:
     def supported_brokers(self) -> list[str]:
         return broker_registry.supported()
 
+    @staticmethod
+    def _clone_template(template: m.StrategyModel, account_id: str, user_id: str, label: str) -> m.StrategyModel:
+        """Clone a reusable template onto an account, inheriting the template's own
+        symbol (reassign it later via Configure if needed)."""
+        return m.StrategyModel(
+            id=f"{template.id}-{uuid4().hex[:8]}", user_id=user_id, name=f"{template.name} - {label}",
+            strategy_type=template.strategy_type, broker_account_id=account_id, symbol=template.symbol,
+            timeframe=template.timeframe, mode=template.mode, status=StrategyStatus.STOPPED.value,
+            capital=template.capital, config=dict(template.config or {}), is_template=False,
+            template_id=template.template_id or template.id,
+        )
+
     def create_account(self, payload: AccountCreate) -> dict:
-        strategy = self.db.get(m.StrategyModel, payload.strategy_id)
-        if not strategy:
-            raise AccountError("Strategy not found", status_code=404)
+        templates = []
+        for strategy_id in payload.strategy_ids:
+            template = self.db.get(m.StrategyModel, strategy_id)
+            if not template:
+                raise AccountError(f"Strategy '{strategy_id}' not found", status_code=404)
+            templates.append(template)
         user_id = f"user-{uuid4().hex[:10]}"
         account_id = f"{payload.broker.lower()}-{uuid4().hex[:10]}"
+        username = payload.username.strip()
         self.db.add(
             m.UserModel(
-                id=user_id, name=payload.username.strip(), mobile=payload.mobile.strip(),
+                id=user_id, name=username, mobile=payload.mobile.strip(),
                 email=payload.email.strip(), active=True,
             )
         )
@@ -86,7 +102,7 @@ class AccountService:
         self.db.add(
             m.BrokerAccountModel(
                 id=account_id, user_id=user_id, broker=payload.broker.strip().lower(),
-                display_name=f"{payload.username.strip()} - {payload.broker.strip()}",
+                display_name=f"{username} - {payload.broker.strip()}",
                 paper_enabled=True, live_enabled=False, connected=False,
                 credentials_configured=bool(credentials),
                 connection_note=(
@@ -96,26 +112,60 @@ class AccountService:
                 encrypted_credentials=encrypt_dict(credentials) if credentials else "",
             )
         )
-        clone = m.StrategyModel(
-            id=f"{strategy.id}-{uuid4().hex[:8]}", user_id=user_id, name=f"{strategy.name} - {payload.username.strip()}",
-            strategy_type=strategy.strategy_type, broker_account_id=account_id, symbol=strategy.symbol,
-            timeframe=strategy.timeframe, mode=strategy.mode, status=StrategyStatus.STOPPED.value,
-            capital=strategy.capital, config=dict(strategy.config or {}), is_template=False,
-            template_id=strategy.template_id or strategy.id,
-        )
-        self.db.add(clone)
+        clones = [self._clone_template(t, account_id, user_id, username) for t in templates]
+        for clone in clones:
+            self.db.add(clone)
         self.db.commit()
         return {
             "user": user_to_domain(self.db.get(m.UserModel, user_id)),
             "broker_account": account_to_domain(self.db.get(m.BrokerAccountModel, account_id)),
-            "strategy_id": clone.id,
+            "strategy_ids": [c.id for c in clones],
         }
+
+    def assign_strategy(self, account_id: str, strategy_id: str) -> dict:
+        """Clone one more reusable template onto an already-existing account."""
+        account = self.db.get(m.BrokerAccountModel, account_id)
+        if not account:
+            raise AccountError("Broker account not found", status_code=404)
+        template = self.db.get(m.StrategyModel, strategy_id)
+        if not template:
+            raise AccountError(f"Strategy '{strategy_id}' not found", status_code=404)
+        user = self.db.get(m.UserModel, account.user_id)
+        label = user.name if user else account.user_id
+        clone = self._clone_template(template, account_id, account.user_id, label)
+        self.db.add(clone)
+        self.db.commit()
+        return {"strategy_id": clone.id}
+
+    def update_profile(self, account_id: str, payload: AccountProfileUpdate) -> dict:
+        account = self.db.get(m.BrokerAccountModel, account_id)
+        if not account:
+            raise AccountError("Broker account not found", status_code=404)
+        user = self.db.get(m.UserModel, account.user_id)
+        if not user:
+            raise AccountError("User not found for this account", status_code=404)
+        if payload.username.strip():
+            user.name = payload.username.strip()
+        if payload.mobile.strip():
+            user.mobile = payload.mobile.strip()
+        if payload.email.strip():
+            user.email = payload.email.strip()
+        if payload.broker.strip():
+            account.broker = payload.broker.strip().lower()
+        if payload.username.strip() or payload.broker.strip():
+            account.display_name = f"{user.name} - {account.broker}"
+        self.db.commit()
+        return user_to_domain(user).model_dump()
 
     def update_credentials(self, account_id: str, payload: AccountCredentialsUpdate) -> dict:
         account = self.db.get(m.BrokerAccountModel, account_id)
         if not account:
             raise AccountError("Broker account not found", status_code=404)
-        credentials = {k: v.strip() for k, v in payload.model_dump().items() if v and v.strip()}
+        # Merge onto the existing blob — a partial edit (e.g. just rotating the secret)
+        # must not silently drop fields like redirect_uri that weren't resubmitted.
+        existing = decrypt_dict(account.encrypted_credentials) if account.encrypted_credentials else {}
+        updates = {k: v.strip() for k, v in payload.model_dump().items() if v and v.strip()}
+        credentials = {**existing, **updates}
         account.encrypted_credentials = encrypt_dict(credentials) if credentials else ""
         account.credentials_configured = bool(credentials)
         account.connected = False  # must re-authenticate after a credential change
@@ -149,7 +199,6 @@ class AccountService:
         rows = []
         for account in self.db.scalars(select(m.BrokerAccountModel)).all():
             user = self.db.get(m.UserModel, account.user_id)
-            templates = [s for s in strategies if s.broker_account_id == account.id and s.is_template]
             deployments = [s for s in strategies if s.broker_account_id == account.id and not s.is_template]
             deployment_ids = {s.id for s in deployments}
             today_pnl = overall_pnl = 0.0
@@ -167,7 +216,7 @@ class AccountService:
                     "email": user.email if user else "",
                     "broker": account.broker,
                     "connected": account.connected,
-                    "strategies": ", ".join(t.name for t in templates) or "-",
+                    "strategies": ", ".join(d.name for d in deployments) or "-",
                     "today_pnl": round(today_pnl, 2),
                     "overall_pnl": round(overall_pnl, 2),
                     "current_pnl": 0.0,

@@ -2,8 +2,11 @@
 
 Bridges a broker account (DB row + encrypted credentials) to the low-level
 credential-parameterized `fyers_auth` helpers, so every account authenticates with its
-own FYERS app and keeps its own token. Falls back to the global settings credentials
-when an account has none configured.
+own FYERS app and keeps its own token. Credentials come **only** from the account's
+encrypted DB row — there is no `.env` fallback identity. Reading credentials never
+raises by itself; the leaf actions (`get_login_url` / `exchange_auth_code` /
+`load_access_token`) raise a clear `FyersAuthError` when something actually needed is
+missing, so `status()` can still report "not configured" gracefully.
 """
 from __future__ import annotations
 
@@ -11,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from app.brokers import fyers_auth
 from app.brokers.fyers_auth import FyersAuthError
-from app.core.config import settings
 from app.core.security import decrypt_dict
 from app.db import models as m
 
@@ -23,10 +25,7 @@ def _creds(db: Session, account_id: str):
     if account is None:
         raise FyersAuthError(f"Broker account '{account_id}' not found")
     creds = decrypt_dict(account.encrypted_credentials) if account.encrypted_credentials else {}
-    client_id = creds.get("client_id") or settings.fyers_client_id
-    secret = creds.get("api_secret") or settings.fyers_secret_key
-    redirect = creds.get("redirect_uri") or settings.fyers_redirect_uri
-    return account, client_id, secret, redirect
+    return account, creds.get("client_id", ""), creds.get("api_secret", ""), creds.get("redirect_uri", "")
 
 
 def login_url(db: Session, account_id: str) -> str:

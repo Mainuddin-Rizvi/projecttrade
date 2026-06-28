@@ -71,17 +71,20 @@ Telethon session, symbol cache) live in `sma_backend_data`.
 docker compose exec backend python -m scripts.import_legacy_json   # idempotent
 ```
 
-## FYERS token reconnect (Phase 2)
+## FYERS token reconnect (per account)
 
-If the FYERS session is revoked or expires:
+FYERS credentials are **account-level, stored encrypted in the database** — not in
+`.env`. If a FYERS session is revoked or expires:
 
-1. Ensure `FYERS_CLIENT_ID` / `FYERS_SECRET_KEY` / `FYERS_REDIRECT_URI` are set in `.env`.
-2. Use the **Reconnect FYERS** action (Brokers screen) → complete the FYERS login →
-   the callback stores a fresh access token in the backend data volume.
-3. Re-run any backtest/feed action.
+1. Confirm the account's client_id/secret/redirect_uri are saved (Brokers & Users →
+   **edit credentials** if they need rotating).
+2. Click **Connect** on that account's row → complete the FYERS login → the callback
+   stores a fresh access token in the backend data volume
+   (`fyers_token__<account_id>.json`).
+3. Re-run any backtest/feed action for that account's strategies.
 
-Never commit `.env`, `fyers_token.json`, the Telethon `*.session` file, or the Telegram
-bot token (all are git-ignored).
+Never commit `.env`, `fyers_token__*.json`, the Telethon `*.session` file, or the
+Telegram bot token (all are git-ignored).
 
 ## Troubleshooting
 

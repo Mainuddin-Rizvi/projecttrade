@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Plus, Link2, KeyRound, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Link2, KeyRound, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,7 @@ import { api } from "@/lib/api";
 import { formatINR, cn } from "@/lib/utils";
 
 const blankAccount = () => ({
-  username: "", mobile: "", email: "", broker: "fyers", strategy_id: "",
+  username: "", mobile: "", email: "", broker: "fyers", strategy_ids: [] as string[],
   client_id: "", api_secret: "", redirect_uri: "http://127.0.0.1:8000/api/fyers/callback",
 });
 
@@ -37,14 +37,25 @@ export default function BrokersPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState(blankAccount);
   const [editCreds, setEditCreds] = useState<{ id: string; client_id: string; api_secret: string } | null>(null);
+  const [editProfile, setEditProfile] = useState<
+    { id: string; username: string; mobile: string; email: string; assignTemplateId: string } | null
+  >(null);
 
-  const loginUrl = (accountId?: string) =>
-    `${api.defaults.baseURL}/fyers/login${accountId ? `?account_id=${accountId}` : ""}`;
+  const loginUrl = (accountId: string) => `${api.defaults.baseURL}/fyers/login?account_id=${accountId}`;
+
+  const toggleTemplate = (id: string) =>
+    setForm((f) => ({
+      ...f,
+      strategy_ids: f.strategy_ids.includes(id) ? f.strategy_ids.filter((x) => x !== id) : [...f.strategy_ids, id],
+    }));
 
   const submitAdd = () => {
-    if (form.username.length < 2 || form.mobile.length < 7 || form.email.length < 5 || !form.strategy_id) return;
+    if (form.username.length < 2 || form.mobile.length < 7 || form.email.length < 5 || form.strategy_ids.length === 0) return;
     actions.create.mutate(form, { onSuccess: () => { setForm(blankAccount()); setShowAdd(false); } });
   };
+
+  const openEditProfile = (a: { account_id: string; username: string; mobile: string; email: string }) =>
+    setEditProfile({ id: a.account_id, username: a.username, mobile: a.mobile, email: a.email, assignTemplateId: "" });
 
   return (
     <div className="space-y-6">
@@ -82,12 +93,26 @@ export default function BrokersPage() {
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Assign strategy (template)">
-                <Select value={form.strategy_id} onValueChange={(v) => setForm({ ...form, strategy_id: v })}>
-                  <SelectTrigger className="h-8"><SelectValue placeholder="Select template" /></SelectTrigger>
-                  <SelectContent>{templates.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </Field>
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-[10px]">Assign strategies (templates) — pick one or more</Label>
+              <div className="flex flex-wrap gap-2 rounded-md border p-2">
+                {templates.map((t) => {
+                  const active = form.strategy_ids.includes(t.id);
+                  return (
+                    <button key={t.id} type="button"
+                      className={cn("h-7 rounded-md border px-2.5 text-[11px] font-medium",
+                        active ? "bg-primary text-primary-foreground" : "bg-background hover:bg-accent")}
+                      onClick={() => toggleTemplate(t.id)}>
+                      {t.name}
+                    </button>
+                  );
+                })}
+                {templates.length === 0 && <span className="text-xs text-muted-foreground">No reusable templates yet.</span>}
+              </div>
+              {form.strategy_ids.length === 0 && (
+                <p className="text-[11px] text-muted-foreground">Select at least one strategy to clone onto this account.</p>
+              )}
             </div>
             <div className="grid grid-cols-1 gap-3 rounded-md border p-3 sm:grid-cols-3">
               <Field label="FYERS Client/App ID"><Input className="h-8" value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })} placeholder="XXXXXX-100" /></Field>
@@ -96,20 +121,18 @@ export default function BrokersPage() {
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setShowAdd(false)}>Cancel</Button>
-              <Button onClick={submitAdd} disabled={actions.create.isPending}>Add account</Button>
+              <Button onClick={submitAdd} disabled={actions.create.isPending || form.strategy_ids.length === 0}>Add account</Button>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Global FYERS session (default account from .env) */}
+      {/* Shared live-tick feed health (process-wide; each account still has its own auth/token below) */}
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3 py-4 text-sm">
-          <span className="text-muted-foreground">Default FYERS (.env):</span>
-          <Badge variant={fyers?.available ? "success" : "muted"}>{fyers?.available ? "Token present" : "Not logged in"}</Badge>
-          <span className="text-muted-foreground">Live feed:</span>
+          <span className="text-muted-foreground">Shared live feed:</span>
           <Badge variant={fyers?.feed?.connected ? "success" : "muted"}>{fyers?.feed?.connected ? "Connected" : "Offline"}</Badge>
-          <a className="text-xs text-primary underline" href={loginUrl()} target="_blank" rel="noreferrer">Login default →</a>
+          <span className="text-xs text-muted-foreground">Each person connects FYERS from their own row below — there is no shared/default broker login.</span>
         </CardContent>
       </Card>
 
@@ -165,6 +188,10 @@ export default function BrokersPage() {
                             </Button>
                           </>
                         )}
+                        <Button size="icon" variant="ghost" className="h-8 w-8" title="Edit account / assign strategies"
+                          onClick={() => openEditProfile(a)}>
+                          <Pencil className="h-4 w-4" />
+                        </Button>
                         <Button size="icon" variant="ghost" className="h-8 w-8" title="Remove account"
                           onClick={() => actions.remove.mutate(a.account_id)}>
                           <Trash2 className="h-4 w-4 text-destructive" />
@@ -198,6 +225,48 @@ export default function BrokersPage() {
                 { id: editCreds.id, body: { client_id: editCreds.client_id, api_secret: editCreds.api_secret } },
                 { onSuccess: () => setEditCreds(null) }
               )}>Save credentials</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Inline account editor: profile fields + assign another strategy */}
+      {editProfile && (
+        <Card className="border-primary/40 ring-1 ring-primary/20">
+          <CardHeader><CardTitle>Edit account</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label="Person / name"><Input className="h-8" value={editProfile.username} onChange={(e) => setEditProfile({ ...editProfile, username: e.target.value })} /></Field>
+              <Field label="Mobile"><Input className="h-8" value={editProfile.mobile} onChange={(e) => setEditProfile({ ...editProfile, mobile: e.target.value })} /></Field>
+              <Field label="Email"><Input className="h-8" value={editProfile.email} onChange={(e) => setEditProfile({ ...editProfile, email: e.target.value })} /></Field>
+            </div>
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => actions.updateProfile.mutate(
+                { id: editProfile.id, body: { username: editProfile.username, mobile: editProfile.mobile, email: editProfile.email } }
+              )}>Save profile</Button>
+            </div>
+            <div className="space-y-2 rounded-md border p-3">
+              <Label className="text-[10px]">Assign another strategy (template) to this account</Label>
+              <div className="flex gap-2">
+                <Select value={editProfile.assignTemplateId} onValueChange={(v) => setEditProfile({ ...editProfile, assignTemplateId: v })}>
+                  <SelectTrigger className="h-8 flex-1"><SelectValue placeholder="Select template" /></SelectTrigger>
+                  <SelectContent>{templates.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
+                </Select>
+                <Button size="sm" disabled={!editProfile.assignTemplateId || actions.assignStrategy.isPending}
+                  onClick={() => actions.assignStrategy.mutate(
+                    { id: editProfile.id, strategyId: editProfile.assignTemplateId },
+                    { onSuccess: () => setEditProfile({ ...editProfile, assignTemplateId: "" }) }
+                  )}>
+                  <Plus className="h-3.5 w-3.5" /> Assign
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Clones the template onto this account using its own default symbol — open <b>Configure</b> on the
+                Strategies page afterward to point it at a specific instrument.
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="ghost" onClick={() => setEditProfile(null)}>Close</Button>
             </div>
           </CardContent>
         </Card>

@@ -9,11 +9,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 
 from app.api import (
     accounts, audit, backtest, builder, fyers, health, market, risk, scheduler,
     strategies, symbols, telegram, trades,
 )
+from app.api.fyers import fyers_callback, fyers_login
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.logging import configure_logging, get_logger
@@ -85,6 +87,13 @@ def create_app() -> FastAPI:
     app.include_router(backtest.router, prefix=settings.api_prefix)
     app.include_router(audit.router, prefix=settings.api_prefix)
     # Phase 5 router (minitrader) is added here.
+
+    # Legacy-path aliases (no /api prefix): some FYERS apps were already registered
+    # with a redirect_uri of /auth/fyers/callback against the old monolith. Same
+    # handlers as /api/fyers/login|callback, just reachable at the old path too, so
+    # an existing FYERS app registration doesn't need to be edited on FYERS' side.
+    app.get("/auth/fyers/login")(fyers_login)
+    app.get("/auth/fyers/callback", response_class=HTMLResponse)(fyers_callback)
 
     return app
 

@@ -7,7 +7,6 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from app.brokers.fyers_auth import FyersAuthError, global_authorization
 from app.domain.schemas import Candle
 
 HISTORY_URL = "https://api-t1.fyers.in/data/history"
@@ -48,15 +47,16 @@ def fetch_history(
     date_to: str,
     authorization: str | None = None,
 ) -> list[Candle]:
-    """Fetch FYERS candles. `authorization` ("client_id:token") selects the account;
-    defaults to the global FYERS credentials when not provided."""
+    """Fetch FYERS candles. `authorization` ("client_id:token") selects which broker
+    account's FYERS session to use — there is no app-wide default account."""
     resolution = RESOLUTIONS.get(timeframe)
     if not resolution:
         raise FyersHistoryError(f"Unsupported timeframe: {timeframe}")
-    try:
-        authorization = authorization or global_authorization()
-    except FyersAuthError as exc:
-        raise FyersHistoryError(str(exc)) from exc
+    if not authorization:
+        raise FyersHistoryError(
+            "No Fyers-connected broker account is available for this request. "
+            "Assign a connected FYERS account in Brokers & Users."
+        )
 
     query = urlencode(
         {

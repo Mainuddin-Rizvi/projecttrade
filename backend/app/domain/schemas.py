@@ -58,7 +58,7 @@ class AccountCreate(BaseModel):
     mobile: str = Field(min_length=7, max_length=20)
     email: str = Field(min_length=5, max_length=120)
     broker: str = Field(min_length=2, max_length=40)
-    strategy_id: str
+    strategy_ids: list[str] = Field(min_length=1)
     client_id: str = ""
     api_key: str = ""
     api_secret: str = ""
@@ -83,6 +83,22 @@ class AccountCredentialsUpdate(BaseModel):
     login_id: str = ""
     api_base_url: str = ""
     websocket_url: str = ""
+
+
+class AccountProfileUpdate(BaseModel):
+    """Update an existing broker account's profile fields (not credentials).
+
+    Partial update: blank/omitted fields leave the stored value unchanged.
+    """
+    username: str = ""
+    mobile: str = ""
+    email: str = ""
+    broker: str = ""
+
+
+class AccountAssignStrategy(BaseModel):
+    """Clone one more reusable template onto an existing account."""
+    strategy_id: str
 
 
 class StrategyInstance(BaseModel):

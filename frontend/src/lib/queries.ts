@@ -104,6 +104,18 @@ export function useAccountActions() {
       onSuccess: () => { refresh(); toast.success("Credentials updated — reconnect FYERS"); },
       onError: (e) => toast.error(errMessage(e)),
     }),
+    updateProfile: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
+        api.patch(`/accounts/${id}/profile`, body),
+      onSuccess: () => { refresh(); toast.success("Account updated"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
+    assignStrategy: useMutation({
+      mutationFn: ({ id, strategyId }: { id: string; strategyId: string }) =>
+        api.post(`/accounts/${id}/strategies`, { strategy_id: strategyId }),
+      onSuccess: () => { refresh(); toast.success("Strategy assigned"); },
+      onError: (e) => toast.error(errMessage(e)),
+    }),
     remove: useMutation({
       mutationFn: (id: string) => api.delete(`/accounts/${id}`),
       onSuccess: () => { refresh(); toast.success("Account removed"); },

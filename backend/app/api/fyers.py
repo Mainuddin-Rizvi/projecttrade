@@ -5,8 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.brokers import fyers_auth, fyers_sessions
+from app.brokers import fyers_sessions
 from app.brokers.fyers_auth import FyersAuthError
+from app.core.config import settings
 from app.core.db import get_db
 from app.marketdata.fyers_live import fyers_live_feed
 
@@ -15,13 +16,13 @@ router = APIRouter(tags=["fyers"])
 
 @router.get("/fyers/status")
 def fyers_status(account_id: str | None = None, db: Session = Depends(get_db)):
-    """Global token status (no account_id) or a specific account's FYERS status."""
+    """A specific account's FYERS status, or just the shared live-feed health."""
     if account_id:
         try:
             return fyers_sessions.status(db, account_id)
         except FyersAuthError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
-    return {**fyers_auth.token_status(), "feed": fyers_live_feed.status()}
+    return {"feed": fyers_live_feed.status()}
 
 
 @router.get("/fyers/accounts")
@@ -42,17 +43,14 @@ def fyers_accounts(db: Session = Depends(get_db)):
 
 @router.post("/fyers/reconnect-feed")
 def reconnect_fyers_feed():
-    if not fyers_auth.token_status().get("available"):
-        raise HTTPException(status_code=401, detail="Fyers login required")
     fyers_live_feed.force_reconnect()
     return {"status": "connecting", "feed": fyers_live_feed.status()}
 
 
 @router.get("/fyers/login")
-def fyers_login(account_id: str | None = None, db: Session = Depends(get_db)):
+def fyers_login(account_id: str, db: Session = Depends(get_db)):
     try:
-        url = fyers_sessions.login_url(db, account_id) if account_id else fyers_auth.global_login_url()
-        return RedirectResponse(url)
+        return RedirectResponse(fyers_sessions.login_url(db, account_id))
     except FyersAuthError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -69,26 +67,30 @@ def fyers_callback(
     if not token:
         raise HTTPException(status_code=400, detail="No auth_code/code received from Fyers")
     account_id = fyers_sessions.account_id_from_state(state)
+    if not account_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Missing or unrecognized state parameter; cannot tell which broker account this login belongs to.",
+        )
     try:
-        if account_id:
-            response = fyers_sessions.exchange(db, account_id, token)
-            who = account_id
-        else:
-            response = fyers_auth.global_exchange(token)
-            who = "default account"
+        response = fyers_sessions.exchange(db, account_id, token)
+        who = account_id
     except FyersAuthError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     status = response.get("s", "ok")
     fyers_live_feed.connect()
+    # The backend (this server, port 8000) is API-only and has no "/" page — the
+    # dashboard lives on the frontend (settings.frontend_url, default :8080).
+    dashboard_url = settings.frontend_url
     return HTMLResponse(
         content=f"""
         <!doctype html><html lang="en"><head><meta charset="utf-8">
-        <meta http-equiv="refresh" content="3;url=/"><title>Fyers Connected</title></head>
+        <meta http-equiv="refresh" content="3;url={dashboard_url}"><title>Fyers Connected</title></head>
         <body style="font-family:Segoe UI,Arial;padding:32px;background:#0b1220;color:#e6edf6">
           <h2>Fyers authorization completed</h2>
           <p>Account: <b>{who}</b> &bull; Status: <b>{status}</b></p>
           <p>Access token saved for this account.</p>
-          <p><a href="/" style="color:#5b9dff">Open SMA Trading &amp; Co dashboard</a></p>
+          <p><a href="{dashboard_url}" style="color:#5b9dff">Open SMA Trading &amp; Co dashboard</a></p>
         </body></html>
         """,
         status_code=200,

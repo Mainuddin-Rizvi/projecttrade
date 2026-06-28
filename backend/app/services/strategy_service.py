@@ -99,6 +99,10 @@ class StrategyService:
             from app.execution.paper_live import live_paper_engine
 
             live_paper_engine.register(saved)
+            if saved.symbol:
+                from app.marketdata.fyers_live import fyers_live_feed
+
+                fyers_live_feed.ensure_subscribed({saved.symbol})
         return saved
 
     def stop(self, strategy_id: str) -> StrategyInstance:

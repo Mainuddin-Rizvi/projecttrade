@@ -1,5 +1,9 @@
+from __future__ import annotations
+
 from datetime import datetime, timezone
 from uuid import uuid4
+
+from sqlalchemy.orm import Session
 
 from app.brokers.base import BrokerAdapter
 from app.domain.schemas import Order, OrderRequest
@@ -14,7 +18,7 @@ class PaperBroker(BrokerAdapter):
     async def subscribe(self, symbols: list[str]) -> None:
         return None
 
-    async def place_order(self, request: OrderRequest) -> Order:
+    async def place_order(self, request: OrderRequest, db: Session | None = None) -> Order:
         fill_price = request.price if request.price is not None else 0.0
         return Order(
             id=str(uuid4()),

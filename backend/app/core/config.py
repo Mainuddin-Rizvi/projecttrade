@@ -1,9 +1,11 @@
 """Central configuration.
 
-Every runtime value comes from the environment (loaded from `.env` in local dev,
-or real environment variables in Docker). Nothing is hardcoded in business code —
-this is the single source of truth for connection strings, broker credentials,
-market hours, and feature toggles.
+Every *application-level* runtime value comes from the environment (loaded from
+`.env` in local dev, or real environment variables in Docker): connection strings,
+market hours, and feature toggles. Per-account broker credentials (FYERS client_id/
+secret, Shoonya vendor_code/TOTP, etc.) are **not** here — they live encrypted in the
+`broker_accounts` table (see `app/core/security.py`) so each person's identity is a
+database row, not a server-wide env var.
 """
 from __future__ import annotations
 
@@ -29,6 +31,11 @@ class Settings(BaseSettings):
     api_prefix: str = "/api"
     # Comma-separated list of allowed CORS origins for the React frontend.
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
+    # Where the React dashboard is actually served (the backend itself has no UI at
+    # "/" — it's API-only). Used only to link back to the dashboard after a FYERS
+    # OAuth callback finishes. Override if you're not on the default local ports
+    # (e.g. behind a Cloudflare tunnel).
+    frontend_url: str = Field(default="http://localhost:8080")
 
     # ---- Database (PostgreSQL) ----
     postgres_host: str = Field(default="localhost")
@@ -65,11 +72,6 @@ class Settings(BaseSettings):
     default_max_daily_loss: float = Field(default=5000)
     default_max_trades_per_day: int = Field(default=50)
     default_max_order_qty: int = Field(default=1000)
-
-    # ---- FYERS ----
-    fyers_client_id: str = Field(default="")
-    fyers_secret_key: str = Field(default="")
-    fyers_redirect_uri: str = Field(default="http://127.0.0.1:8000/auth/fyers/callback")
 
     # ---- INDstocks ----
     indstocks_api_token: str = Field(default="")

@@ -1,9 +1,9 @@
 """FYERS OAuth/session helpers — credential-parameterized for multi-account support.
 
-Each broker account connects its own FYERS app (its own client_id/secret/redirect) and
-gets its own access-token file (`fyers_token__{account_id}.json`). Passing no account_id
-uses the global credentials from settings + `fyers_token.json` (single-account default,
-preserves the original behaviour).
+Every broker account connects its own FYERS app (its own client_id/secret/redirect),
+supplied by the caller (resolved from the DB by `fyers_sessions.py`), and gets its own
+access-token file (`fyers_token__{account_id}.json`). There is no app-wide default
+identity — `.env` holds no FYERS credentials.
 """
 import hashlib
 import json
@@ -33,10 +33,12 @@ def _require(client_id: str, secret: str):
 
 def get_login_url(client_id: str, secret: str, redirect_uri: str, state: str = "sma_trading") -> str:
     _require(client_id, secret)
+    if not redirect_uri:
+        raise FyersAuthError("FYERS redirect_uri not configured for this account")
     query = urlencode(
         {
             "client_id": client_id,
-            "redirect_uri": redirect_uri or settings.fyers_redirect_uri,
+            "redirect_uri": redirect_uri,
             "response_type": "code",
             "state": state,
         }
@@ -104,16 +106,3 @@ def load_access_token(client_id: str, account_id: str | None = None) -> str:
     if not access_token:
         raise FyersAuthError("Fyers access token is missing. Login to Fyers again.")
     return f"{client_id}:{access_token}"
-
-
-# ---- Global (single-account) convenience wrappers, backed by settings ----
-def global_login_url() -> str:
-    return get_login_url(settings.fyers_client_id, settings.fyers_secret_key, settings.fyers_redirect_uri)
-
-
-def global_exchange(auth_code: str) -> dict:
-    return exchange_auth_code(auth_code, settings.fyers_client_id, settings.fyers_secret_key)
-
-
-def global_authorization() -> str:
-    return load_access_token(settings.fyers_client_id)

@@ -7,7 +7,9 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.brokers.registry import broker_registry
 from app.core.db import get_db
+from app.db import models as m
 from app.domain.enums import ExecutionMode, StrategyStatus
 from app.domain.schemas import Candle, CandleFeedRequest, OrderRequest
 from app.db.repositories import RiskRepository, StrategyRepository, TradeRepository
@@ -26,6 +28,13 @@ def _strategy_or_404(db: Session, strategy_id: str):
     return strategy
 
 
+def _account_or_404(db: Session, account_id: str) -> m.BrokerAccountModel:
+    account = db.get(m.BrokerAccountModel, account_id)
+    if not account:
+        raise HTTPException(status_code=404, detail=f"Broker account '{account_id}' not found")
+    return account
+
+
 @router.post("/orders")
 async def place_order(request: OrderRequest, db: Session = Depends(get_db)):
     risk = RiskRepository(db)
@@ -34,7 +43,34 @@ async def place_order(request: OrderRequest, db: Session = Depends(get_db)):
     if request.mode == ExecutionMode.LIVE and not limits.master_live_enabled:
         raise HTTPException(status_code=403, detail="Live trading is disabled")
     try:
-        return await execution_engine.place_order(request, limits, kill)
+        return await execution_engine.place_order(request, limits, kill, db)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel_order(order_id: str, account_id: str, db: Session = Depends(get_db)):
+    account = _account_or_404(db, account_id)
+    try:
+        return await broker_registry.get(account.broker).cancel_order(order_id, account_id, db)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/accounts/{account_id}/live-positions")
+async def live_positions(account_id: str, db: Session = Depends(get_db)):
+    account = _account_or_404(db, account_id)
+    try:
+        return await broker_registry.get(account.broker).get_positions(account_id, db)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/accounts/{account_id}/live-orders")
+async def live_orders(account_id: str, db: Session = Depends(get_db)):
+    account = _account_or_404(db, account_id)
+    try:
+        return await broker_registry.get(account.broker).get_orders(account_id, db)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

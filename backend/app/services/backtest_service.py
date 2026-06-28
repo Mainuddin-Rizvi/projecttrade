@@ -54,17 +54,17 @@ class BacktestService:
         for key, value in request.config_overrides.items():
             if key in _ALLOWED_OVERRIDES:
                 instance.config[key] = value
-        # Use the strategy's broker-account FYERS token when available (multi-account),
-        # otherwise fall back to the global credentials.
+        # History always comes from the strategy's own broker account's FYERS session —
+        # there is no app-wide default account to fall back to.
         engine = backtest_engine
         if instance.broker_account_id:
             try:
                 auth = fyers_sessions.authorization(self.db, instance.broker_account_id)
-                engine = BacktestEngine(
-                    history_provider=lambda s, tf, f, t: fetch_history(s, tf, f, t, authorization=auth)
-                )
-            except FyersAuthError:
-                engine = backtest_engine  # account not connected yet → global/default
+            except FyersAuthError as exc:
+                raise BacktestError(str(exc))
+            engine = BacktestEngine(
+                history_provider=lambda s, tf, f, t: fetch_history(s, tf, f, t, authorization=auth)
+            )
         try:
             result = engine.run(instance, request.date_from, request.date_to)
         except (ValueError, FyersHistoryError) as exc:
