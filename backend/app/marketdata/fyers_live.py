@@ -21,7 +21,6 @@ from threading import RLock, Thread
 
 from app.core.db import SessionLocal
 from app.core.logging import get_logger
-from app.db import models as m
 
 logger = get_logger(__name__)
 
@@ -51,20 +50,9 @@ class FyersLiveFeed:
         """Any one connected FYERS account's `client_id:token` — ticks are the same
         market feed regardless of which account's token requested them."""
         from app.brokers import fyers_sessions
-        from app.brokers.fyers_auth import FyersAuthError
 
         with SessionLocal() as db:
-            accounts = (
-                db.query(m.BrokerAccountModel)
-                .filter(m.BrokerAccountModel.broker == "fyers", m.BrokerAccountModel.connected.is_(True))
-                .all()
-            )
-            for account in accounts:
-                try:
-                    return fyers_sessions.authorization(db, account.id)
-                except FyersAuthError:
-                    continue
-        return None
+            return fyers_sessions.market_authorization(db)
 
     def start(self) -> None:
         """Called on app startup. No-op unless a connected account + SDK are present."""

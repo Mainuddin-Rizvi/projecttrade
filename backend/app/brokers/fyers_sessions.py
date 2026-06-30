@@ -61,6 +61,37 @@ def authorization(db: Session, account_id: str) -> str:
     return fyers_auth.load_access_token(client_id, account_id=account_id)
 
 
+def market_authorization(db: Session, preferred_account_id: str | None = None) -> str | None:
+    """An authorization usable for *market data* (history / live ticks).
+
+    FYERS market data is account-agnostic — any one connected FYERS account's token
+    can fetch history or stream ticks for any symbol. So for the (account-agnostic)
+    paper-engine warm-up and live feed we prefer the strategy's own broker account,
+    then fall back to *any* connected FYERS account. Returns None if none is
+    connected (caller degrades gracefully). Order placement, by contrast, always
+    uses the strategy's own account via `authorization()` — never this fallback.
+    """
+    from sqlalchemy import select
+
+    candidates: list[str] = []
+    if preferred_account_id:
+        candidates.append(preferred_account_id)
+    for acc in db.scalars(
+        select(m.BrokerAccountModel).where(
+            m.BrokerAccountModel.broker == "fyers",
+            m.BrokerAccountModel.connected.is_(True),
+        )
+    ).all():
+        if acc.id not in candidates:
+            candidates.append(acc.id)
+    for acc_id in candidates:
+        try:
+            return authorization(db, acc_id)
+        except FyersAuthError:
+            continue
+    return None
+
+
 def account_id_from_state(state: str | None) -> str | None:
     if state and state.startswith(STATE_PREFIX):
         return state[len(STATE_PREFIX):]

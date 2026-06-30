@@ -18,17 +18,15 @@ psycopg2-binary==2.9.10
 cryptography==44.0.0
 
 # Market data / brokers / integrations
-aiohttp>=3.11
 websocket-client==1.6.1
 Telethon>=1.38,<2
 # FYERS order/history REST calls use plain urllib (no SDK needed). The official
 # `fyers-apiv3` SDK is needed ONLY for the live tick WebSocket
-# (app/marketdata/fyers_live.py) and is deliberately NOT pinned here: it currently
-# pins an old aiohttp and pulls in unrelated AWS packages (boto3/aws-xray-sdk),
-# which would destabilize this base image for everyone. If you want live ticks,
-# install it yourself inside the backend container/image:
-#   pip install fyers-apiv3
-# Without it, paper trading via the candle/simulator path still works fully.
+# (app/marketdata/fyers_live.py). Its declared deps are toxic (an `asyncio`
+# backport that shadows the stdlib, an aiohttp downgrade, and 50MB+ of unused
+# boto3/aws-xray), so it is installed separately with --no-deps from
+# requirements-live.txt (see Dockerfile), supplying only what its websocket
+# module actually imports. Paper trading via the candle path works without it.
 
 # Reports
 openpyxl==3.1.5

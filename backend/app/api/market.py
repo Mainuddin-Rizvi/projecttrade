@@ -104,14 +104,16 @@ def live_candles(symbol: str, limit: int = 500):
 
 
 @router.get("/instrument-chart")
-def instrument_chart(symbol: str, timeframe: str = "5m", days: int = 5):
-    """Historical candles for charting. Credential-gated (needs a FYERS token)."""
+def instrument_chart(symbol: str, timeframe: str = "5m", days: int = 5, db: Session = Depends(get_db)):
+    """Historical candles for charting. Credential-gated (needs a connected FYERS account)."""
+    from app.brokers import fyers_sessions
     from app.marketdata.fyers_history import FyersHistoryError, fetch_history
 
+    auth = fyers_sessions.market_authorization(db)
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=max(1, days))
     try:
-        candles = fetch_history(symbol, timeframe, start.isoformat(), end.isoformat())
+        candles = fetch_history(symbol, timeframe, start.isoformat(), end.isoformat(), authorization=auth)
     except FyersHistoryError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"symbol": symbol, "timeframe": timeframe, "count": len(candles), "candles": candles}

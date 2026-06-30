@@ -109,11 +109,20 @@ class LivePaperEngine:
             if runtime.prepared:
                 return
         try:
+            from app.brokers import fyers_sessions
             from app.marketdata.fyers_history import fetch_history
+
+            # Resolve a market-data authorization (the strategy's own connected FYERS
+            # account, else any connected one — market data is account-agnostic).
+            with SessionLocal() as db:
+                auth = fyers_sessions.market_authorization(db, strategy.broker_account_id)
 
             today = datetime.now(timezone.utc).date()
             start = today - timedelta(days=10)
-            candles = fetch_history(strategy.symbol, strategy.timeframe, start.isoformat(), today.isoformat())
+            candles = fetch_history(
+                strategy.symbol, strategy.timeframe, start.isoformat(), today.isoformat(),
+                authorization=auth,
+            )
             now = datetime.now(timezone.utc)
             candles = [c for c in candles if c.end <= now]
             with self.lock:

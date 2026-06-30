@@ -1,0 +1,19 @@
+# Live FYERS tick-feed SDK — installed with `pip install --no-deps` (see Dockerfile).
+#
+# fyers-apiv3 declares toxic dependencies we must NOT let pip resolve:
+#   * asyncio==3.4.3      -> a PyPI backport that SHADOWS stdlib asyncio (breaks FastAPI)
+#   * aiohttp==3.9.3      -> a downgrade (we pin newer; we don't use aiohttp directly)
+#   * boto3/botocore/aws-xray-sdk via aws-lambda-powertools -> 50MB+ of unused AWS code
+#
+# So we pin the SDK + ONLY the handful of packages its websocket module actually
+# imports at runtime (verified by importing fyers_apiv3.FyersWebsocket.data_ws):
+#   pkg_resources (setuptools<81), requests (+urllib3, charset-normalizer),
+#   aws-lambda-powertools (just its Logger), jmespath.
+# certifi + idna are already in the base image.
+fyers-apiv3==3.1.13
+aws-lambda-powertools==1.25.5
+jmespath==1.1.0
+requests==2.34.2
+urllib3==2.7.0
+charset-normalizer==3.4.7
+setuptools==80.10.2

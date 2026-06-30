@@ -12,8 +12,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY requirements.txt requirements-live.txt ./
 RUN pip install -r requirements.txt
+# Live FYERS WebSocket tick feed. Installed --no-deps on purpose: the SDK's declared
+# deps would shadow stdlib asyncio, downgrade aiohttp, and add 50MB+ of unused AWS
+# packages. requirements-live.txt lists only what its websocket module imports.
+RUN pip install --no-deps -r requirements-live.txt
 
 COPY . .
 

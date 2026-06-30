@@ -11,9 +11,8 @@ import io
 
 from sqlalchemy.orm import Session
 
-from app.backtest.engine import BacktestEngine, backtest_engine
+from app.backtest.engine import BacktestEngine
 from app.brokers import fyers_sessions
-from app.brokers.fyers_auth import FyersAuthError
 from app.db import models as m
 from app.db.repositories import StrategyRepository
 from app.domain.schemas import BacktestRequest
@@ -54,17 +53,17 @@ class BacktestService:
         for key, value in request.config_overrides.items():
             if key in _ALLOWED_OVERRIDES:
                 instance.config[key] = value
-        # History always comes from the strategy's own broker account's FYERS session —
-        # there is no app-wide default account to fall back to.
-        engine = backtest_engine
-        if instance.broker_account_id:
-            try:
-                auth = fyers_sessions.authorization(self.db, instance.broker_account_id)
-            except FyersAuthError as exc:
-                raise BacktestError(str(exc))
-            engine = BacktestEngine(
-                history_provider=lambda s, tf, f, t: fetch_history(s, tf, f, t, authorization=auth)
+        # Backtest history is read-only market data (account-agnostic on FYERS):
+        # prefer the strategy's own broker account, else any connected FYERS account.
+        auth = fyers_sessions.market_authorization(self.db, instance.broker_account_id)
+        if not auth:
+            raise BacktestError(
+                "No connected FYERS account is available to fetch history. "
+                "Connect an account in Brokers & Users, then retry."
             )
+        engine = BacktestEngine(
+            history_provider=lambda s, tf, f, t: fetch_history(s, tf, f, t, authorization=auth)
+        )
         try:
             result = engine.run(instance, request.date_from, request.date_to)
         except (ValueError, FyersHistoryError) as exc:
