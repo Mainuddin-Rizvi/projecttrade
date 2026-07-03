@@ -178,6 +178,11 @@ class FyersLiveFeed:
                 timestamp,
                 float(message.get("vol_traded_today") or 0),
             )
+            # We're receiving data fine now — clear any stale connect/auth error so the
+            # UI doesn't show a scary "Token is expired" while live ticks are flowing.
+            with self.lock:
+                self.error = ""
+                self.last_error = ""
         except Exception as exc:  # pragma: no cover
             with self.lock:
                 self.last_error = f"Fyers tick routing failed: {exc}"
