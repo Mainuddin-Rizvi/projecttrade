@@ -62,6 +62,11 @@ def strategy_builder_catalog():
         "timeframes": ["1m", "3m", "5m", "15m", "30m", "60m", "D", "W", "M"],
         "timeframe_units": ["SEC", "MIN", "DAILY", "WEEKLY", "MONTHLY"],
         "value_basis": ["PERCENT", "FIXED"],
+        # Per-leg order types (Entry / SL / Target / TSL / Profit Trailing).
+        "order_types": ["LIMIT", "MARKET"],
+        # Buffer box units: percent, points, or round-up-to-integer (Rnd↑).
+        "buffer_units": ["PERCENT", "POINTS", "ROUND_UP"],
+        "capital_presets": [10000, 25000, 50000, 100000, 200000, 500000, 1000000],
         "exchanges": ["ALL", "NSE", "BSE", "MCX"],
         "execution_modes": ["PAPER", "LIVE"],
         "condition_sources": ["INDICATOR", "CANDLE"],

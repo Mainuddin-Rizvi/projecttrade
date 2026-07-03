@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 from app.domain.enums import ExecutionMode
@@ -20,6 +21,11 @@ class ActiveLong:
     target_price: float
     profit_lock: float | None = None
     next_profit_lock_trigger: float | None = None
+    # Multi-target partial booking (structured `targets` boxes only).
+    initial_qty: int = 0
+    target_levels: list[tuple[float, float]] = field(default_factory=list)
+    next_target_idx: int = 0
+    partial_booking: bool = False
 
 
 class HighBreak15mPaperSimulator:
@@ -41,14 +47,12 @@ class HighBreak15mPaperSimulator:
                 if qty > 0:
                     active = self._open_position(instance, candle, trigger, qty)
                     self.active[key] = active
-                    exit_trade = self._manage_position(instance, candle, active)
-                    if exit_trade:
-                        trades.append(exit_trade)
+                    trades.extend(self._manage_position(instance, candle, active))
+                    if active.qty <= 0:
                         self.active.pop(key, None)
         else:
-            exit_trade = self._manage_position(instance, candle, active)
-            if exit_trade:
-                trades.append(exit_trade)
+            trades.extend(self._manage_position(instance, candle, active))
+            if active.qty <= 0:
                 self.active.pop(key, None)
 
         # The next entry trigger is always the latest closed 15-minute candle high.
@@ -71,21 +75,53 @@ class HighBreak15mPaperSimulator:
         }
 
     def _open_position(self, instance: StrategyInstance, candle: Candle, entry_price: float, qty: int) -> ActiveLong:
+        cfg = instance.config
+        apply_rounding = cfg.get("apply_price_rounding", False)
         initial_sl_distance = self._distance(
             entry_price,
-            instance.config.get("initial_sl_mode", "PERCENT"),
-            instance.config.get("initial_sl_value", instance.config.get("initial_sl_pct", 10)),
-        )
-        target_distance = self._distance(
-            entry_price,
-            instance.config.get("target_mode", "PERCENT"),
-            instance.config.get("target_value", instance.config.get("target_pct", 30)),
+            cfg.get("initial_sl_mode", "PERCENT"),
+            cfg.get("initial_sl_value", cfg.get("initial_sl_pct", 10)),
         )
         initial_sl = round(entry_price - initial_sl_distance, 2)
-        target_price = round(entry_price + target_distance, 2)
-        if instance.config.get("apply_price_rounding", False):
+        initial_sl = self._apply_buffer(
+            initial_sl, cfg.get("initial_sl_buffer", 0), cfg.get("initial_sl_buffer_unit", "POINTS")
+        )
+        if apply_rounding:
             initial_sl = trade_x_round(initial_sl)
-            target_price = trade_x_round(target_price)
+
+        # Target ladder from the structured boxes (partial booking) or the
+        # legacy flat keys (single target, profit-trailing semantics preserved).
+        levels: list[tuple[float, float]] = []
+        boxes = cfg.get("targets")
+        if isinstance(boxes, list) and any(isinstance(b, dict) for b in boxes):
+            for box in boxes:
+                if not isinstance(box, dict) or box.get("enabled") is False:
+                    continue
+                mode = str(box.get("mode", "PERCENT")).upper()
+                dist_mode = mode if mode in {"PERCENT", "POINTS"} else "PERCENT"
+                level = round(entry_price + self._distance(entry_price, dist_mode, box.get("value", 15)), 2)
+                level = self._apply_buffer(level, box.get("buffer", 0), box.get("buffer_unit", "POINTS"))
+                if apply_rounding or box.get("round_off"):
+                    level = trade_x_round(level)
+                levels.append((level, float(box.get("qty_pct", 100))))
+        if levels:
+            levels.sort(key=lambda item: item[0])
+            partial = len(levels) > 1 or levels[0][1] < 100
+            target_price = levels[0][0]
+        else:
+            target_distance = self._distance(
+                entry_price,
+                cfg.get("target_mode", "PERCENT"),
+                cfg.get("target_value", cfg.get("target_pct", 30)),
+            )
+            target_price = round(entry_price + target_distance, 2)
+            target_price = self._apply_buffer(
+                target_price, cfg.get("target_buffer", 0), cfg.get("target_buffer_unit", "POINTS")
+            )
+            if apply_rounding:
+                target_price = trade_x_round(target_price)
+            levels = [(target_price, 100.0)]
+            partial = False
         return ActiveLong(
             entry_time=candle.start,
             entry_price=round(entry_price, 2),
@@ -94,62 +130,122 @@ class HighBreak15mPaperSimulator:
             trailing_sl=initial_sl,
             highest_price=entry_price,
             target_price=target_price,
+            initial_qty=qty,
+            target_levels=levels,
+            partial_booking=partial,
         )
 
-    def _manage_position(self, instance: StrategyInstance, candle: Candle, active: ActiveLong) -> Trade | None:
+    def _manage_position(self, instance: StrategyInstance, candle: Candle, active: ActiveLong) -> list[Trade]:
+        cfg = instance.config
+        trades: list[Trade] = []
         if candle.low <= active.trailing_sl:
-            return self._close_trade(instance, active, candle, active.trailing_sl)
+            trades.append(self._close_trade(instance, active, candle, active.trailing_sl, active.qty))
+            active.qty = 0
+            return trades
+
+        # Partial profit booking on the structured target ladder (new editor).
+        # Booked BEFORE the trailing update so reaching the 1st target freezes
+        # the trailing SL instead of stepping past it.
+        if active.partial_booking:
+            total_pct = sum(pct for _, pct in active.target_levels)
+            while active.next_target_idx < len(active.target_levels):
+                level, qty_pct = active.target_levels[active.next_target_idx]
+                if candle.high < level:
+                    break
+                last = active.next_target_idx == len(active.target_levels) - 1
+                if last and total_pct >= 99.99:
+                    book_qty = active.qty
+                else:
+                    book_qty = min(active.qty, int(round(active.initial_qty * qty_pct / 100)))
+                active.next_target_idx += 1
+                if book_qty <= 0:
+                    continue
+                trades.append(
+                    self._close_trade(instance, active, candle, level, book_qty,
+                                      reason=f"TARGET_{active.next_target_idx}")
+                )
+                active.qty -= book_qty
+                if active.qty <= 0:
+                    return trades
 
         trail_every = self._distance(
             active.entry_price,
-            instance.config.get("trailing_sl_mode", "POINTS"),
-            instance.config.get("trailing_sl_every", instance.config.get("sl_trail_every_points", 1)),
+            cfg.get("trailing_sl_mode", "POINTS"),
+            cfg.get("trailing_sl_every", cfg.get("sl_trail_every_points", 1)),
         )
         trail_by = self._distance(
             active.entry_price,
-            instance.config.get("trailing_sl_mode", "POINTS"),
-            instance.config.get("trailing_sl_by", instance.config.get("sl_trail_by_points", 1)),
+            cfg.get("trailing_sl_mode", "POINTS"),
+            cfg.get("trailing_sl_by", cfg.get("sl_trail_by_points", 1)),
         )
-        profit_trail_mode = instance.config.get("profit_trail_mode", "PERCENT")
+        profit_trail_mode = cfg.get("profit_trail_mode", "PERCENT")
         profit_trail_every = float(
-            instance.config.get(
-                "profit_trail_every",
-                instance.config.get("profit_lock_every_pct_above_target", 5),
-            )
+            cfg.get("profit_trail_every", cfg.get("profit_lock_every_pct_above_target", 5))
         )
         lock_by = self._distance(
             active.entry_price,
-            instance.config.get("profit_lock_mode", "POINTS"),
-            instance.config.get("profit_lock_by", instance.config.get("profit_lock_by_points", 1)),
+            cfg.get("profit_lock_mode", "POINTS"),
+            cfg.get("profit_lock_by", cfg.get("profit_lock_by_points", 1)),
         )
 
+        # Trailing SL moves only until the 1st target is achieved (profit
+        # trailing takes over) and can be switched off entirely.
+        trailing_active = (
+            cfg.get("trailing_sl_enabled") is not False
+            and active.profit_lock is None
+            and active.next_target_idx == 0
+        )
         if candle.high > active.highest_price:
-            move_points = candle.high - active.entry_price
-            trail_steps = int(move_points // trail_every) if trail_every > 0 else 0
-            trailed_sl = active.initial_sl + trail_steps * trail_by
-            next_sl = round(max(active.trailing_sl, trailed_sl), 2)
-            active.trailing_sl = trade_x_round(next_sl) if instance.config.get("apply_price_rounding", False) else next_sl
+            if trailing_active:
+                move_points = candle.high - active.entry_price
+                trail_steps = int(move_points // trail_every) if trail_every > 0 else 0
+                trailed_sl = active.initial_sl + trail_steps * trail_by
+                trailed_sl = self._apply_buffer(
+                    trailed_sl, cfg.get("trailing_sl_buffer", 0), cfg.get("trailing_sl_buffer_unit", "POINTS")
+                )
+                next_sl = round(max(active.trailing_sl, trailed_sl), 2)
+                active.trailing_sl = trade_x_round(next_sl) if cfg.get("apply_price_rounding", False) else next_sl
             active.highest_price = candle.high
 
+        trailing_enabled = cfg.get("target_trailing_enabled", True) is not False
         if candle.high >= active.target_price:
-            active.profit_lock, active.next_profit_lock_trigger = profit_trail_state(
-                target_price=active.target_price,
-                highest_price=candle.high,
-                trail_mode=profit_trail_mode,
-                trail_every=profit_trail_every,
-                lock_by=lock_by,
-            )
-            if instance.config.get("apply_price_rounding", False):
-                active.profit_lock = trade_x_round(active.profit_lock)
-                active.next_profit_lock_trigger = trade_x_round(active.next_profit_lock_trigger)
+            if not trailing_enabled:
+                if not active.partial_booking:
+                    # Profit trailing switched off: the (single) target is a plain exit.
+                    trades.append(self._close_trade(
+                        instance, active, candle, max(candle.open, active.target_price),
+                        active.qty, reason="TARGET",
+                    ))
+                    active.qty = 0
+                    return trades
+            else:
+                active.profit_lock, active.next_profit_lock_trigger = profit_trail_state(
+                    target_price=active.target_price,
+                    highest_price=candle.high,
+                    trail_mode=profit_trail_mode,
+                    trail_every=profit_trail_every,
+                    lock_by=lock_by,
+                )
+                if active.profit_lock is not None:
+                    active.profit_lock = self._apply_buffer(
+                        active.profit_lock, cfg.get("profit_trail_buffer", 0),
+                        cfg.get("profit_trail_buffer_unit", "POINTS"),
+                    )
+                if cfg.get("apply_price_rounding", False):
+                    active.profit_lock = trade_x_round(active.profit_lock)
+                    active.next_profit_lock_trigger = trade_x_round(active.next_profit_lock_trigger)
 
         if active.profit_lock is not None and candle.low <= active.profit_lock:
-            return self._close_trade(instance, active, candle, active.profit_lock)
+            trades.append(self._close_trade(instance, active, candle, active.profit_lock, active.qty))
+            active.qty = 0
+            return trades
 
         if candle.low <= active.trailing_sl:
-            return self._close_trade(instance, active, candle, active.trailing_sl)
+            trades.append(self._close_trade(instance, active, candle, active.trailing_sl, active.qty))
+            active.qty = 0
+            return trades
 
-        return None
+        return trades
 
     @staticmethod
     def _distance(reference_price: float, mode: str, value: object) -> float:
@@ -158,15 +254,31 @@ class HighBreak15mPaperSimulator:
             return reference_price * numeric / 100
         return numeric
 
+    @staticmethod
+    def _apply_buffer(level: float, buffer: object, unit: object) -> float:
+        """Signed +/- buffer on a computed level: percent of the level, absolute
+        points, or round the level UP to the next integer (Rnd↑)."""
+        unit_name = str(unit or "POINTS").upper()
+        if unit_name == "ROUND_UP":
+            return float(math.ceil(level))
+        numeric = float(buffer or 0)
+        if numeric == 0:
+            return level
+        if unit_name == "PERCENT":
+            return round(level * (1 + numeric / 100), 2)
+        return round(level + numeric, 2)
+
     def _close_trade(
         self,
         instance: StrategyInstance,
         active: ActiveLong,
         candle: Candle,
         exit_price: float,
+        qty: int,
+        reason: str = "",
     ) -> Trade:
         exit_price = round(exit_price, 2)
-        pnl = round((exit_price - active.entry_price) * active.qty, 2)
+        pnl = round((exit_price - active.entry_price) * qty, 2)
         return Trade(
             id=str(uuid4()),
             user_id=instance.user_id,
@@ -176,9 +288,10 @@ class HighBreak15mPaperSimulator:
             exit_time=candle.end,
             entry_price=active.entry_price,
             exit_price=exit_price,
-            qty=active.qty,
+            qty=qty,
             pnl=pnl,
             mode=ExecutionMode.PAPER,
+            exit_reason=reason,
         )
 
 

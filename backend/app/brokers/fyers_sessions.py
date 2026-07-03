@@ -28,6 +28,11 @@ def _creds(db: Session, account_id: str):
     return account, creds.get("client_id", ""), creds.get("api_secret", ""), creds.get("redirect_uri", "")
 
 
+def _all_creds(db: Session, account_id: str) -> dict:
+    account = db.get(m.BrokerAccountModel, account_id)
+    return decrypt_dict(account.encrypted_credentials) if account and account.encrypted_credentials else {}
+
+
 def login_url(db: Session, account_id: str) -> str:
     _, client_id, secret, redirect = _creds(db, account_id)
     return fyers_auth.get_login_url(client_id, secret, redirect, state=f"{STATE_PREFIX}{account_id}")
@@ -55,10 +60,55 @@ def status(db: Session, account_id: str) -> dict:
     }
 
 
+def refresh(db: Session, account_id: str) -> dict:
+    """Renew the account's access token without an interactive login.
+
+    Tries the official refresh-token flow first (PIN required). FYERS currently
+    rejects that API for SEBI compliance, so on failure it falls back to the
+    fully-automatic TOTP login (login_id + pin + totp_secret on file).
+    """
+    account, client_id, secret, redirect = _creds(db, account_id)
+    creds = _all_creds(db, account_id)
+    try:
+        response = fyers_auth.refresh_access_token(
+            client_id, secret, creds.get("pin", ""), account_id=account_id
+        )
+        note = "FYERS connected (token auto-refreshed)."
+    except FyersAuthError as refresh_error:
+        try:
+            response = fyers_auth.auto_login(
+                client_id, secret, redirect,
+                login_id=creds.get("login_id", ""),
+                pin=creds.get("pin", ""),
+                totp_secret=creds.get("totp_secret", ""),
+                account_id=account_id,
+            )
+            note = "FYERS connected (automatic TOTP login)."
+        except FyersAuthError as login_error:
+            raise FyersAuthError(
+                f"Automatic re-authentication failed. Refresh-token flow: {refresh_error} "
+                f"| TOTP auto-login: {login_error}"
+            ) from login_error
+    account.connected = True
+    account.connection_note = note
+    db.commit()
+    return response
+
+
 def authorization(db: Session, account_id: str) -> str:
-    """`client_id:access_token` for this account's FYERS REST/WS calls."""
+    """`client_id:access_token` for this account's FYERS REST/WS calls.
+
+    If the stored access token is expired (they last ~1 trading day) and the
+    account has its PIN on file, it is renewed automatically via the FYERS
+    refresh-token flow — no interactive login.
+    """
     _, client_id, _, _ = _creds(db, account_id)
-    return fyers_auth.load_access_token(client_id, account_id=account_id)
+    auth = fyers_auth.load_access_token(client_id, account_id=account_id)
+    access_token = auth.split(":", 1)[1] if ":" in auth else auth
+    if fyers_auth.access_token_expired(access_token):
+        refresh(db, account_id)  # raises FyersAuthError when no PIN/refresh_token
+        auth = fyers_auth.load_access_token(client_id, account_id=account_id)
+    return auth
 
 
 def market_authorization(db: Session, preferred_account_id: str | None = None) -> str | None:

@@ -313,24 +313,48 @@ class StrategyService:
         if isinstance(sl, dict):
             cfg["initial_sl_mode"] = sl.get("mode", cfg.get("initial_sl_mode", "PERCENT"))
             cfg["initial_sl_value"] = sl.get("value", cfg.get("initial_sl_value", 1))
+            cfg["initial_sl_buffer"] = sl.get("buffer", cfg.get("initial_sl_buffer", 0))
+            cfg["initial_sl_buffer_unit"] = sl.get("buffer_unit", cfg.get("initial_sl_buffer_unit", "POINTS"))
+            cfg["sl_order_type"] = sl.get("order_type", cfg.get("sl_order_type", "LIMIT"))
         ts = cfg.get("trailing_stop")
         if isinstance(ts, dict):
+            cfg["trailing_sl_enabled"] = ts.get("enabled", cfg.get("trailing_sl_enabled", True))
             cfg["trailing_sl_mode"] = ts.get("mode", cfg.get("trailing_sl_mode", "POINTS"))
             cfg["trailing_sl_every"] = ts.get("value", ts.get("every", cfg.get("trailing_sl_every", 1)))
             cfg["trailing_sl_by"] = ts.get("by", ts.get("value", cfg.get("trailing_sl_by", 1)))
+            cfg["trailing_sl_buffer"] = ts.get("buffer", cfg.get("trailing_sl_buffer", 0))
+            cfg["trailing_sl_buffer_unit"] = ts.get("buffer_unit", cfg.get("trailing_sl_buffer_unit", "POINTS"))
+            cfg["tsl_order_type"] = ts.get("order_type", cfg.get("tsl_order_type", "LIMIT"))
         targets = cfg.get("targets")
         if isinstance(targets, list) and targets and isinstance(targets[0], dict):
             cfg["target_mode"] = targets[0].get("mode", cfg.get("target_mode", "PERCENT"))
             cfg["target_value"] = targets[0].get("value", cfg.get("target_value", 15))
-        pl = cfg.get("profit_lock")
-        if isinstance(pl, dict):
-            cfg["profit_lock_mode"] = pl.get("mode", cfg.get("profit_lock_mode", "POINTS"))
-            cfg["profit_lock_by"] = pl.get("value", cfg.get("profit_lock_by", 1))
-            cfg["profit_trail_mode"] = pl.get("trail_mode", cfg.get("profit_trail_mode", "PERCENT"))
-            cfg["profit_trail_every"] = pl.get("trail_every", cfg.get("profit_trail_every", 5))
-        tt = cfg.get("trailing_target")
-        if isinstance(tt, dict):
-            cfg["target_trailing_enabled"] = tt.get("enabled", False)
+            cfg["target_buffer"] = targets[0].get("buffer", cfg.get("target_buffer", 0))
+            cfg["target_buffer_unit"] = targets[0].get("buffer_unit", cfg.get("target_buffer_unit", "POINTS"))
+            cfg["target_order_type"] = targets[0].get("order_type", cfg.get("target_order_type", "LIMIT"))
+            cfg["target_qty_pcts"] = [t.get("qty_pct", 100) for t in targets if isinstance(t, dict)]
+        # Merged Profit Trailing / Lock box (one section — starts after the 1st
+        # target). Falls back to the old separate profit_lock + trailing_target.
+        pt = cfg.get("profit_trailing")
+        if isinstance(pt, dict):
+            cfg["target_trailing_enabled"] = pt.get("enabled", False)
+            cfg["profit_trail_mode"] = pt.get("mode", cfg.get("profit_trail_mode", "PERCENT"))
+            cfg["profit_trail_every"] = pt.get("value", cfg.get("profit_trail_every", 5))
+            cfg["profit_lock_mode"] = pt.get("mode", cfg.get("profit_lock_mode", "POINTS"))
+            cfg["profit_lock_by"] = pt.get("by", cfg.get("profit_lock_by", 1))
+            cfg["profit_trail_buffer"] = pt.get("buffer", cfg.get("profit_trail_buffer", 0))
+            cfg["profit_trail_buffer_unit"] = pt.get("buffer_unit", cfg.get("profit_trail_buffer_unit", "POINTS"))
+            cfg["profit_order_type"] = pt.get("order_type", cfg.get("profit_order_type", "LIMIT"))
+        else:
+            pl = cfg.get("profit_lock")
+            if isinstance(pl, dict):
+                cfg["profit_lock_mode"] = pl.get("mode", cfg.get("profit_lock_mode", "POINTS"))
+                cfg["profit_lock_by"] = pl.get("value", cfg.get("profit_lock_by", 1))
+                cfg["profit_trail_mode"] = pl.get("trail_mode", cfg.get("profit_trail_mode", "PERCENT"))
+                cfg["profit_trail_every"] = pl.get("trail_every", cfg.get("profit_trail_every", 5))
+            tt = cfg.get("trailing_target")
+            if isinstance(tt, dict):
+                cfg["target_trailing_enabled"] = tt.get("enabled", False)
 
         # Legacy simulator aliases (used by the audited built-in engines).
         if cfg.get("initial_sl_mode") == "PERCENT" and "initial_sl_value" in cfg:
@@ -364,6 +388,8 @@ class StrategyService:
         config = {
             "condition_logic": payload.condition_logic,
             "conditions": [c.model_dump(mode="json") for c in payload.conditions],
+            "entry_order_type": payload.entry_order_type,
+            "fractal_bars": payload.fractal_bars,
             "stop_loss": payload.stop_loss.model_dump(mode="json"),
             "trailing_stop": payload.trailing_stop.model_dump(mode="json"),
             "targets": [t.model_dump(mode="json") for t in payload.targets],
@@ -374,6 +400,8 @@ class StrategyService:
             "execution_timeframe_value": payload.execution_timeframe_value,
             "execution_timeframe_unit": payload.execution_timeframe_unit,
         }
+        if payload.profit_trailing is not None:
+            config["profit_trailing"] = payload.profit_trailing.model_dump(mode="json")
         self._sync_engine_keys(config)
         instance = StrategyInstance(
             id=strategy_id,

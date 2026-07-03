@@ -47,6 +47,19 @@ def reconnect_fyers_feed():
     return {"status": "connecting", "feed": fyers_live_feed.status()}
 
 
+@router.post("/fyers/refresh")
+def fyers_refresh(account_id: str, db: Session = Depends(get_db)):
+    """Renew the account's access token via the refresh-token flow (PIN on file),
+    then reconnect the live feed with the fresh token."""
+    try:
+        response = fyers_sessions.refresh(db, account_id)
+    except FyersAuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    fyers_live_feed.force_reconnect()
+    return {"status": response.get("s", "ok"), "account_id": account_id,
+            "feed": fyers_live_feed.status()}
+
+
 @router.get("/fyers/login")
 def fyers_login(account_id: str, db: Session = Depends(get_db)):
     try:

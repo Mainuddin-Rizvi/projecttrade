@@ -36,12 +36,12 @@ const blankCondition = (): Condition => ({
 
 const initialState = (): RuleSectionsState => ({
   timeframe_value: 5, timeframe_unit: "MIN", capital: 50000, mode: "PAPER",
+  entry_order_type: "LIMIT", fractal_bars: 2,
   apply_price_rounding: true,
   stop_loss: emptyRule({ mode: "SWING_LOW", value: 1, basis: "PERCENT" }),
   trailing_stop: emptyRule({ enabled: true, mode: "SWING_LOW", value: 1, by: 1, basis: "FIXED" }),
   targets: [emptyRule({ mode: "PERCENT", value: 15 })],
-  trailing_target: emptyRule({ enabled: false, mode: "PERCENT", value: 5 }),
-  profit_lock: emptyRule({ mode: "POINTS", value: 1, basis: "FIXED" }),
+  profit_trailing: emptyRule({ enabled: false, mode: "PERCENT", value: 5, by: 1 }),
 });
 
 const UNITS = ["SEC", "MIN", "DAILY", "WEEKLY", "MONTHLY"];
@@ -107,9 +107,12 @@ export function BuilderPanel({ onClose, onCreate }: Props) {
         timeframe_unit: c.tfUnit,
         parameters: {},
       })),
+      entry_order_type: payload.entry_order_type,
+      fractal_bars: payload.fractal_bars,
       stop_loss: payload.stop_loss,
       trailing_stop: payload.trailing_stop,
       targets: payload.targets,
+      profit_trailing: payload.profit_trailing,
       trailing_target: payload.trailing_target,
       profit_lock: payload.profit_lock,
       apply_price_rounding: payload.apply_price_rounding,

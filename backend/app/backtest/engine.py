@@ -7,6 +7,7 @@ hard import, so the engine is testable offline and decoupled from FYERS.
 """
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -409,12 +410,22 @@ class BacktestEngine:
                 strategy.config.get("initial_sl_value", 10),
             )
             initial_sl = round(entry - sl_distance, 2)
+        initial_sl = self._apply_buffer(
+            initial_sl,
+            strategy.config.get("initial_sl_buffer", 0),
+            strategy.config.get("initial_sl_buffer_unit", "POINTS"),
+        )
         target_distance = self._distance(
             entry,
             strategy.config.get("target_mode", "PERCENT"),
             strategy.config.get("target_value", 30),
         )
         target_price = round(entry + target_distance, 2)
+        target_price = self._apply_buffer(
+            target_price,
+            strategy.config.get("target_buffer", 0),
+            strategy.config.get("target_buffer_unit", "POINTS"),
+        )
         if strategy.config.get("apply_price_rounding", False):
             initial_sl = trade_x_round(initial_sl)
             target_price = trade_x_round(target_price)
@@ -435,6 +446,8 @@ class BacktestEngine:
         structural_levels: dict[str, float | None],
         current_price: float,
     ) -> None:
+        if strategy.config.get("trailing_sl_enabled") is False or active.profit_lock is not None:
+            return
         mode = str(strategy.config.get("trailing_sl_mode", "POINTS")).upper()
         level = self._structural_level(structural_levels, mode)
         if level is None:
@@ -464,7 +477,13 @@ class BacktestEngine:
             strategy.config.get("trailing_sl_mode", "POINTS"),
             strategy.config.get("trailing_sl_by", 1),
         )
-        if candle.high > active.highest_price and trailing_mode not in structural_modes:
+        # Trailing SL moves only until the first target is achieved (profit
+        # trailing takes over beyond it) and can be switched off entirely.
+        trailing_active = (
+            strategy.config.get("trailing_sl_enabled") is not False
+            and active.profit_lock is None
+        )
+        if candle.high > active.highest_price and trailing_mode not in structural_modes and trailing_active:
             steps = int((candle.high - active.entry_price) // trail_every) if trail_every > 0 else 0
             next_sl = round(max(active.trailing_sl, active.initial_sl + steps * trail_by), 2)
             active.trailing_sl = trade_x_round(next_sl) if strategy.config.get("apply_price_rounding", False) else next_sl
@@ -474,6 +493,9 @@ class BacktestEngine:
 
         profit_every = float(strategy.config.get("profit_trail_every", 5))
         if candle.high >= active.target_price:
+            if strategy.config.get("target_trailing_enabled") is False:
+                # Profit trailing switched off: the target is a plain limit exit.
+                return max(candle.open, active.target_price), "TARGET"
             lock_by = self._distance(
                 active.entry_price,
                 strategy.config.get("profit_lock_mode", "POINTS"),
@@ -572,6 +594,20 @@ class BacktestEngine:
     def _distance(reference: float, mode: str, value: object) -> float:
         numeric = float(value)
         return reference * numeric / 100 if str(mode).upper() == "PERCENT" else numeric
+
+    @staticmethod
+    def _apply_buffer(level: float, buffer: object, unit: object) -> float:
+        """Signed +/- buffer on a computed level: percent of the level, absolute
+        points, or round the level UP to the next integer (Rnd↑)."""
+        unit_name = str(unit or "POINTS").upper()
+        if unit_name == "ROUND_UP":
+            return float(math.ceil(level))
+        numeric = float(buffer or 0)
+        if numeric == 0:
+            return level
+        if unit_name == "PERCENT":
+            return round(level * (1 + numeric / 100), 2)
+        return round(level + numeric, 2)
 
     @staticmethod
     def _structural_level(

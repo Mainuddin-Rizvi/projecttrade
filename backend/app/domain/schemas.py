@@ -83,6 +83,9 @@ class AccountCredentialsUpdate(BaseModel):
     login_id: str = ""
     api_base_url: str = ""
     websocket_url: str = ""
+    # Trading PIN — enables the FYERS refresh-token flow (fully automatic
+    # re-authentication without the interactive login).
+    pin: str = ""
 
 
 class AccountProfileUpdate(BaseModel):
@@ -172,12 +175,15 @@ class StrategyConfigUpdate(BaseModel):
 
 
 class RuleBox(BaseModel):
-    """Unified rule editor shape used for Stop Loss / Trailing / Target / Profit Lock.
+    """Unified rule editor shape used for Stop Loss / Trailing / Target / Profit Trailing.
 
     `mode` carries the structural option (or PERCENT/POINTS); `basis` is the
     Percent/Fixed value type; the timeframe is value + unit; `round_off` is the
-    per-parameter price-rounding (Round-Off) toggle. Permissive so every UI option
-    is stored at the DB (JSONB) level even if the engine only consumes a subset.
+    per-parameter price-rounding (Round-Off) toggle. `buffer` is a signed +/-
+    adjustment applied to the computed level (percent, points, or round-up);
+    `order_type` is the per-leg Limit/Market choice; `qty_pct` is the portion of
+    the position booked at a target. Permissive so every UI option is stored at
+    the DB (JSONB) level even if the engine only consumes a subset.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -189,6 +195,11 @@ class RuleBox(BaseModel):
     timeframe_unit: TimeframeUnit = "MIN"
     candle_count: int = Field(default=1, ge=1, le=100)
     round_off: bool = False
+    by: float = 1
+    buffer: float = 0
+    buffer_unit: Literal["PERCENT", "POINTS", "ROUND_UP"] = "POINTS"
+    order_type: Literal["LIMIT", "MARKET"] = "LIMIT"
+    qty_pct: float = Field(default=100, ge=0, le=100)
 
 
 # Backwards-compatible aliases.
@@ -215,6 +226,7 @@ class AdvancedStrategyConfig(BaseModel):
     timeframe_unit: TimeframeUnit | None = None
     capital: float | None = Field(default=None, gt=0)
     mode: Literal["PAPER", "LIVE"] | None = None
+    entry_order_type: Literal["LIMIT", "MARKET"] | None = None
     fractal_bars: int | None = Field(default=None, ge=1, le=10)
     apply_price_rounding: bool | None = None
 
@@ -222,6 +234,9 @@ class AdvancedStrategyConfig(BaseModel):
     stop_loss: RuleBox | None = None
     trailing_stop: RuleBox | None = None
     targets: list[RuleBox] | None = None
+    # Merged Profit Trailing / Lock (starts after the 1st target). The separate
+    # trailing_target / profit_lock boxes remain accepted for compatibility.
+    profit_trailing: RuleBox | None = None
     trailing_target: RuleBox | None = None
     profit_lock: RuleBox | None = None
 
@@ -294,11 +309,15 @@ class StrategyBuilderRequest(BaseModel):
     execution_timeframe_unit: TimeframeUnit = "MIN"
     execution_timeframe: str | None = None  # optional legacy override
     mode: Literal["PAPER", "LIVE"] = "PAPER"
+    entry_order_type: Literal["LIMIT", "MARKET"] = "LIMIT"
+    fractal_bars: int = Field(default=2, ge=1, le=10)
     condition_logic: Literal["ALL", "ANY"] = "ALL"
     conditions: list[StrategyCondition] = Field(min_length=1, max_length=10)
     stop_loss: RuleBox = Field(default_factory=RuleBox)
     trailing_stop: RuleBox = Field(default_factory=RuleBox)
     targets: list[RuleBox] = Field(default_factory=lambda: [RuleBox(value=15)])
+    # Merged Profit Trailing / Lock; the old separate boxes are still accepted.
+    profit_trailing: RuleBox | None = None
     trailing_target: RuleBox = Field(default_factory=lambda: RuleBox(enabled=False))
     profit_lock: RuleBox = Field(default_factory=lambda: RuleBox(mode="POINTS", basis="FIXED"))
     apply_price_rounding: bool = True
